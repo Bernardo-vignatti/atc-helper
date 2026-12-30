@@ -78,9 +78,18 @@ try {
   await p.getByText('TREINO 1').waitFor()
   await shot('10-gaveta')
   await button('Fechar').click()
-  // Nada importante pode aparecer cortado numa strip.
-  const cut = await p.$$eval('.bays .strip b, .bays .s-sqk small', (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
-  assert.deepEqual(cut, [], 'texto cortado nas strips')
+  // Nada importante pode aparecer cortado numa strip, da janela pequena à grande.
+  const cut = {}
+  for (const width of [1440, 1240, 1180, 1100, 1024, 900, 780]) {
+    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 740), width)
+    await p.waitForTimeout(500)
+    const texts = await p.$$eval('.bays .strip b, .bays .s-sqk small', (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+    const page = await p.evaluate(() => [innerWidth, document.documentElement.scrollWidth])
+    if (texts.length || page[1] > page[0]) cut[`${width} (${page})`] = texts
+    if ([1024, 780].includes(width)) await shot(`tamanho-${width}`)
+  }
+  assert.deepEqual(cut, {}, 'texto cortado nas strips')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1240, 800))
 
   const size = () => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return [w.getBounds().width, w.isAlwaysOnTop()] })
   const before = (await size())[0]

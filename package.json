@@ -1,7 +1,7 @@
 {
   "name": "atc-helper",
   "productName": "ATC-Helper",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Assistente de sessão para controladores da IVAO, ao lado do Aurora. Não oficial, para simulação.",
   "license": "MIT",
   "author": "Bernardo Vignatti",
