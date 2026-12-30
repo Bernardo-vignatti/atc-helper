@@ -1,0 +1,80 @@
+name: Testes
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist
+      - name: Instala em silêncio
+        shell: pwsh
+        run: |
+          Start-Process (Get-ChildItem dist/ATC-Helper-Setup-*.exe) -ArgumentList '/S' -Wait
+          if (!(Test-Path "$env:LOCALAPPDATA\Programs\atc-helper\ATC-Helper.exe")) { Get-ChildItem "$env:LOCALAPPDATA\Programs"; throw 'O app não foi instalado' }
+          Get-Process 'ATC-Helper' -ErrorAction SilentlyContinue | Stop-Process -Force
+      - run: npm install --no-save playwright
+      - name: Usa o app instalado
+        shell: pwsh
+        run: |
+          $env:APP = "$env:LOCALAPPDATA\Programs\atc-helper\ATC-Helper.exe"
+          $env:FOTOS = 'fotos'
+          node e2e/smoke.mjs
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Atualiza a partir de uma release falsa
+        run: npx electron e2e/update.mjs
+      - name: Desinstala
+        shell: pwsh
+        run: |
+          Get-Process 'ATC-Helper' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Process "$env:LOCALAPPDATA\Programs\atc-helper\Uninstall ATC-Helper.exe" -ArgumentList '/S' -Wait
+          foreach ($i in 1..20) { if (!(Test-Path "$env:LOCALAPPDATA\Programs\atc-helper\ATC-Helper.exe")) { exit 0 }; Start-Sleep 1 }
+          throw 'O app não foi desinstalado'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fotos
+          path: fotos
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: testes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador
+          path: dist
+      - run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "ATC-Helper $GITHUB_REF_NAME" --notes-file "docs/versoes/$GITHUB_REF_NAME.md"
+          gh release upload "$GITHUB_REF_NAME" dist/*.exe dist/*.blockmap dist/latest.yml --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

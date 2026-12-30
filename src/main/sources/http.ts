@@ -1,0 +1,28 @@
+type Fetch = (url: string, init: RequestInit) => Promise<Response>
+let request: Fetch = (url, init) => fetch(url, init)
+/** No app, a rede é a do Electron, que respeita o proxy do Windows. */
+export const useFetch = (f: Fetch) => { request = f }
+
+export async function get(url: string, timeoutMs = 15_000): Promise<Response> {
+  const res = await request(url, { signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'ATC-Helper' } })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res
+}
+
+/** Guarda o resultado por um tempo. Se a fonte cair, devolve o último valor bom. */
+export function cached<T>(ttlMs: number, load: (key: string) => Promise<T>) {
+  const hits = new Map<string, { at: number; value: T }>()
+  const pending = new Map<string, Promise<T>>()
+  return (key: string): Promise<T> => {
+    const hit = hits.get(key)
+    if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value)
+    const running = pending.get(key)
+    if (running) return running
+    const p = load(key)
+      .then((value) => (hits.set(key, { at: Date.now(), value }), value))
+      .catch((e) => { if (hit) return hit.value; throw e })
+      .finally(() => pending.delete(key))
+    pending.set(key, p)
+    return p
+  }
+}

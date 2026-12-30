@@ -1,0 +1,158 @@
+{
+  "name": "atc-helper",
+  "productName": "ATC-Helper",
+  "version": "0.1.0",
+  "description": "Assistente de sessão para controladores da IVAO, ao lado do Aurora. Não oficial, para simulação.",
+  "license": "MIT",
+  "author": "Bernardo Vignatti",
+  "type": "module",
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "npm run build && node e2e/smoke.mjs && electron e2e/update.mjs",
+    "sim": "node --experimental-strip-types src/sim/cli.ts",
+    "data": "node scripts/build-airports.mjs",
+    "icons": "node scripts/build-icons.mjs",
+    "dist": "npm run build && electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "@fontsource/b612": "^6.0.0",
+    "@fontsource/b612-mono": "^6.0.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.96.0",
+    "motion": "^15.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "repository": "github:Bernardo-vignatti/atc-helper",
+  "homepage": "https://github.com/Bernardo-vignatti/atc-helper",
+  "private": true,
+  "build": {
+    "appId": "br.vignatti.atchelper",
+    "productName": "ATC-Helper",
+    "copyright": "Copyright © 2026 Bernardo Vignatti",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**",
+      "package.json",
+      "LICENSE"
+    ],
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "resources"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "licenses/THIRD_PARTY_NOTICES.md"
+      },
+      {
+        "from": "node_modules/react/LICENSE",
+        "to": "licenses/react.txt"
+      },
+      {
+        "from": "node_modules/react-dom/LICENSE",
+        "to": "licenses/react-dom.txt"
+      },
+      {
+        "from": "node_modules/scheduler/LICENSE",
+        "to": "licenses/scheduler.txt"
+      },
+      {
+        "from": "node_modules/motion/LICENSE.md",
+        "to": "licenses/motion.txt"
+      },
+      {
+        "from": "node_modules/framer-motion/LICENSE.md",
+        "to": "licenses/framer-motion.txt"
+      },
+      {
+        "from": "node_modules/motion-dom/LICENSE.md",
+        "to": "licenses/motion-dom.txt"
+      },
+      {
+        "from": "node_modules/motion-utils/LICENSE.md",
+        "to": "licenses/motion-utils.txt"
+      },
+      {
+        "from": "node_modules/lucide-react/LICENSE",
+        "to": "licenses/lucide.txt"
+      },
+      {
+        "from": "node_modules/@fontsource/b612/LICENSE",
+        "to": "licenses/b612.txt"
+      },
+      {
+        "from": "node_modules/@fontsource/b612-mono/LICENSE",
+        "to": "licenses/b612-mono.txt"
+      }
+    ],
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "linux": {
+      "target": "dir",
+      "icon": "build/icon.png",
+      "category": "Utility"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "ATC-Helper",
+      "artifactName": "ATC-Helper-Setup-${version}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerLanguages": [
+        "pt_BR",
+        "en_US"
+      ],
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Bernardo-vignatti",
+      "repo": "atc-helper",
+      "releaseType": "release"
+    }
+  },
+  "overrides": {
+    "semver@7": "^7.8.6"
+  }
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ATC-Helper">
+  <defs><linearGradient id="p" x2="0" y2="1"><stop stop-color="#2c4a41"/><stop offset="1" stop-color="#14241f"/></linearGradient></defs>
+  <rect width="64" height="64" rx="15" fill="url(#p)"/>
+  <!-- Três strips de voo cortadas em proa: juntas formam uma aeronave. -->
+  <path d="M9 14h6v10H9z" fill="#f5ae42"/><path d="M17 14h13l13 10H17z" fill="#eaf2ec"/>
+  <path d="M17 27h6v10h-6z" fill="#7fdcc0"/><path d="M25 27h22l8 5-8 5H25z" fill="#eaf2ec"/>
+  <path d="M9 40h6v10H9z" fill="#6db8f7"/><path d="M17 40h26L30 50H17z" fill="#eaf2ec"/>
+</svg>
