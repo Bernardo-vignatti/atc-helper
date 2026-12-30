@@ -1,8 +1,9 @@
 import type { Metar, Wind } from './types.ts'
+import { t } from './i18n.ts'
 
 const KT_PER_MPS = 1.943844
 
-/** Hora do grupo ddhhmmZ, no mês mais próximo de `now`. */
+/** Time of a ddhhmmZ group, in the month closest to `now`. */
 export function groupTime(group: string, now: number): number | null {
   const m = /^(\d{2})(\d{2})(\d{2})Z$/.exec(group)
   if (!m) return null
@@ -26,19 +27,19 @@ export function parseMetar(raw: string, source: string, now: number): Metar | nu
   const body = text.split(' RMK')[0]
   const q = /\bQ(\d{4})\b/.exec(body)
   const a = /\bA(\d{4})\b/.exec(body)
-  // O QNH informado à aeronave é arredondado para baixo.
+  // The QNH given to aircraft is rounded down.
   const qnh = q ? +q[1] : a ? Math.floor((+a[1] / 100) * 33.8639) : null
   return { icao: head[1], raw: text, group: head[2], issuedAt: groupTime(head[2], now), wind: parseWind(body), qnh, source }
 }
 
-/** Entre várias fontes, vale a observação mais recente. No empate, a primeira da lista. */
+/** Among several sources, the newest observation wins. On a tie, the first in the list. */
 export function newestMetar(list: (Metar | null)[]): Metar | null {
   return list.reduce<Metar | null>((best, m) => (m && (!best || (m.issuedAt ?? 0) > (best.issuedAt ?? 0)) ? m : best), null)
 }
 
 export function formatWind(w: Wind | null): string {
   if (!w) return '---'
-  if (w.speed === 0) return 'Calmo'
+  if (w.speed === 0) return t('Calm')
   const dir = w.dir === null ? 'VRB' : String(w.dir).padStart(3, '0') + '°'
   return `${dir} ${w.speed}${w.gust ? `G${w.gust}` : ''} kt`
 }

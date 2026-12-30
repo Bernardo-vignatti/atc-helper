@@ -1,11 +1,12 @@
 import type { Notam } from '../../shared/types.ts'
 import { cached, get } from './http.ts'
+import { t } from '../../shared/i18n.ts'
 
 const TTL = 15 * 60_000
 
 interface IvaoNotam { id: number; name: string; description: string; startTime: string | null; endTime: string | null }
 
-/** NOTAM da rede. Os controladores precisam seguir os publicados pela IVAO (regulamento A.2.1.2). */
+/** Network NOTAMs. Controllers must follow the ones IVAO publishes (regulation A.2.1.2). */
 const ivao = cached(TTL, async (icao): Promise<Notam[]> => {
   const list = (await (await get(`https://api.ivao.aero/v2/airports/${icao}/notams/all`)).json()) as IvaoNotam[]
   const now = Date.now()
@@ -23,7 +24,7 @@ export function parseAisweb(xml: string): Notam[] {
     .filter((n) => n.text)
 }
 
-/** NOTAM real do Brasil. Cada usuário usa a própria chave gratuita do DECEA. */
+/** Real NOTAMs for Brazil. Each user brings their own free DECEA key. */
 const aisweb = cached(TTL, async (key): Promise<Notam[]> => {
   const [icao, apiKey, apiPass] = key.split('\n')
   const q = new URLSearchParams({ apiKey, apiPass, area: 'notam', icaocode: icao })
@@ -34,9 +35,9 @@ export async function loadNotams(icao: string, key: { apiKey: string; apiPass: s
   const brazil = /^S[BDIJNSW]/.test(icao)
   const [network, real] = await Promise.allSettled([ivao(icao), key && brazil ? aisweb([icao, key.apiKey, key.apiPass].join('\n')) : Promise.resolve([])])
   const status = [
-    network.status === 'rejected' && 'NOTAM da IVAO indisponível',
-    real.status === 'rejected' && 'NOTAM do DECEA indisponível, confira a chave nas configurações',
-    brazil && !key && 'NOTAM reais do Brasil: cadastre sua chave do AISWEB nas configurações',
+    network.status === 'rejected' && t('IVAO NOTAMs unavailable'),
+    real.status === 'rejected' && t('DECEA NOTAMs unavailable, check the key in Settings'),
+    brazil && !key && t('Real NOTAMs for Brazil: add your AISWEB key in Settings'),
   ].filter(Boolean).join('. ')
   return { notams: [...(network.status === 'fulfilled' ? network.value : []), ...(real.status === 'fulfilled' ? real.value : [])], status }
 }

@@ -8,15 +8,16 @@ import type { AppState, AtisInfo, Flight, Link, Metar, OnlineAtc, Plan, Settings
 import { serveWorld } from '../sim/server.ts'
 import { World } from '../sim/world.ts'
 import type { Airports } from './airports.ts'
-import { AuroraClient } from './aurora/client.ts'
+import { AuroraClient, LinkError } from './aurora/client.ts'
 import { parsePosition } from './aurora/protocol.ts'
 import { fetchNetwork, normalizeFeed, type NetworkFeed } from './sources/network.ts'
 import { loadNotams } from './sources/notam.ts'
 import { loadMetar, loadTaf } from './sources/weather.ts'
 import { parseMetar } from '../shared/metar.ts'
 import type { Store } from './store.ts'
+import { setLanguage, t } from '../shared/i18n.ts'
 
-/** Só os testes aceleram o treino. */
+/** Only the tests speed training up. */
 const SIM_SPEED = Math.min(20, Math.max(1, Number(process.env.ATC_HELPER_SIM_SPEED) || 1))
 const STALE_FEED_MS = 90_000
 const STALE_DETAIL_MS = 60_000
@@ -36,7 +37,7 @@ const freshSession = () => ({
   notams: [] as AppState['notams'], notamStatus: '',
 })
 
-/** Junta Aurora, rede da IVAO e meteorologia num estado só. A interface apenas mostra esse estado. */
+/** Merges Aurora, the IVAO network and the weather into one state. The interface only shows it. */
 export class Engine extends EventEmitter {
   private readonly store: Store
   readonly airports: Airports
@@ -68,6 +69,7 @@ export class Engine extends EventEmitter {
     super()
     this.store = store
     this.airports = airports
+    setLanguage(store.settings.language)
   }
 
   start() {
@@ -105,8 +107,8 @@ export class Engine extends EventEmitter {
     const ask = (name: string, every: number, run: (f: string[]) => void, failed?: () => void): Poll => ({
       name, every, last: 0,
       run: () => client.request(name).then((f) => { this.auroraReplies = true; run(f) }, (e: Error) => {
-        // Uma recusa também prova que há um Aurora do outro lado.
-        if (!/não respondeu|desconectado|encerrada/.test(e.message)) { this.auroraReplies = true; failed?.() }
+        // A refusal also proves there is an Aurora on the other side.
+        if (!(e instanceof LinkError)) { this.auroraReplies = true; failed?.() }
       }),
     })
     const inSession = () => this.stage === 'verify' || this.stage === 'control'
@@ -134,7 +136,7 @@ export class Engine extends EventEmitter {
     void loop()
   }
 
-  /** Pergunta a etiqueta de um voo por vez: o selecionado sempre volta logo, os demais se revezam. */
+  /** Asks for one label at a time: the selected flight comes back often, the others take turns. */
   private async nextDetail(client: AuroraClient) {
     const wanted = this.flights().filter((f) => this.inRange.has(f.callsign)).map((f) => f.callsign)
     const turn = this.detailCursor++
@@ -151,7 +153,7 @@ export class Engine extends EventEmitter {
     }
   }
 
-  // ---------- Rede e meteorologia ----------
+  // ---------- Network and weather ----------
 
   private async refreshNetwork() {
     if (this.demo) return
@@ -172,7 +174,7 @@ export class Engine extends EventEmitter {
     this.feedAt = Date.now()
     this.feedError = ''
     if (this.stage !== 'control') return
-    // Conta pousos e decolagens pela mudança entre solo e ar.
+    // Counts landings and takeoffs by the change between ground and air.
     for (const f of this.flights()) {
       const before = this.s.ground.get(f.callsign)
       if (before === true && !f.onGround && f.kind === 'dep') this.s.takeoffs++
@@ -185,20 +187,20 @@ export class Engine extends EventEmitter {
     const icao = this.s.plan?.airports[0]
     if (!icao) return
     if (this.demo) {
-      this.s.metar = parseMetar(this.demo.world.metar(), 'Simulador', Date.now())
-      this.s.notams = [{ id: 'TREINO 1', text: 'Tráfego fictício. Nada do que aparece aqui está na rede.', from: null, to: null, source: 'IVAO' }]
+      this.s.metar = parseMetar(this.demo.world.metar(), t('Simulator'), Date.now())
+      this.s.notams = [{ id: t('TRAINING 1'), text: t('Fictional traffic. Nothing you see here is on the network.'), from: null, to: null, source: 'IVAO' }]
       return this.changed()
     }
     const session = this.s
     const fromAurora = this.auroraReplies ? await this.aurora!.request('METAR', icao).then((f) => f.join(' '), () => null) : null
     const [metar, taf, notam] = await Promise.all([loadMetar(icao, fromAurora), loadTaf(icao), loadNotams(icao, this.store.aisweb)])
-    // O controlador pode ter trocado de aeródromo enquanto a rede respondia.
+    // The controller may have changed airports while the network was answering.
     if (this.s !== session || this.s.plan?.airports[0] !== icao) return
     Object.assign(this.s, { metar: metar ?? this.s.metar, taf, notams: notam.notams, notamStatus: notam.status })
     this.changed()
   }
 
-  // ---------- Estado ----------
+  // ---------- State ----------
 
   private sessionAirports() {
     return (this.s.plan?.airports ?? []).map((i) => this.airports.get(i)).filter((a) => a !== undefined)
@@ -218,14 +220,14 @@ export class Engine extends EventEmitter {
   private links(): { aurora: Link; network: Link } {
     const a = this.aurora
     const aurora: Link = !a?.connected
-      ? { state: 'off', detail: 'Abra o Aurora e ligue Settings > Other > 3rd Party Software Access' }
-      : this.auroraReplies ? { state: 'ok', detail: this.auroraCallsign ? `Conectado como ${this.auroraCallsign}` : 'Aberto, ainda fora da rede' }
-        : { state: 'waiting', detail: 'Porta aberta, esperando o Aurora responder' }
+      ? { state: 'off', detail: t('Open Aurora and turn on Settings > Other > 3rd Party Software Access') }
+      : this.auroraReplies ? { state: 'ok', detail: this.auroraCallsign ? t('Connected as {callsign}', { callsign: this.auroraCallsign }) : t('Open, not on the network yet') }
+        : { state: 'waiting', detail: t('Port open, waiting for Aurora to answer') }
     const age = Date.now() - this.feedAt
-    const network: Link = this.demo ? { state: 'ok', detail: 'Tráfego simulado' }
-      : this.feedAt && age < STALE_FEED_MS ? { state: 'ok', detail: `${this.pilots.length} pilotos e ${this.online.length} controladores online` }
-        : this.feedError ? { state: 'off', detail: 'Sem resposta da IVAO. Confira sua internet' }
-          : { state: 'waiting', detail: 'Buscando o tráfego da rede' }
+    const network: Link = this.demo ? { state: 'ok', detail: t('Simulated traffic') }
+      : this.feedAt && age < STALE_FEED_MS ? { state: 'ok', detail: t('{pilots} pilots and {atc} controllers online', { pilots: this.pilots.length, atc: this.online.length }) }
+        : this.feedError ? { state: 'off', detail: t('No answer from IVAO. Check your internet') }
+          : { state: 'waiting', detail: t('Getting the network traffic') }
     return { aurora, network }
   }
 
@@ -236,7 +238,7 @@ export class Engine extends EventEmitter {
     const owner = atisOwner(icao, plan.callsign, this.online.map((a) => a.callsign))
     const seen = this.online.find((a) => a.callsign === owner)
     const network = seen?.atis ? parseAtis(seen.atis, seen.atisLetter) : null
-    // O Aurora responde na hora; a rede completa o que ele não informa.
+    // Aurora answers right away; the network fills in what it does not report.
     if (owner === plan.callsign && this.auroraAtis) return { ...this.auroraAtis, letter: this.auroraAtis.letter || network?.letter || '', metarGroup: this.auroraAtis.metarGroup || network?.metarGroup || '' }
     return network
   }
@@ -268,9 +270,9 @@ export class Engine extends EventEmitter {
     this.pushTimer = setTimeout(() => { this.pushTimer = null; this.emit('state', this.state()) }, 100)
   }
 
-  // ---------- Ações da interface ----------
+  // ---------- Interface actions ----------
 
-  /** Nomes que a interface pode chamar. */
+  /** Names the interface may call. */
   static readonly ACTIONS = ['begin', 'go', 'search', 'savePlan', 'preview', 'enterControl', 'finish', 'goHome', 'select', 'dismiss', 'addTimer', 'removeTimer', 'note', 'updateSettings', 'setAisweb', 'refresh'] as const
 
   async begin(demo: boolean) {
@@ -287,7 +289,7 @@ export class Engine extends EventEmitter {
     this.stage = stage
     if (stage === 'verify') {
       void this.refreshNetwork()
-      // No treino, "conectar" acontece sozinho, com a demora de uma conexão de verdade.
+      // In training, "connecting" happens by itself, with the delay of a real connection.
       const plan = this.s.plan!
       const demo = this.demo
       if (demo && demo.world.station !== plan.callsign) {
@@ -300,7 +302,7 @@ export class Engine extends EventEmitter {
 
   search(query: string) { return this.airports.search(String(query)) }
 
-  /** Meteorologia do aeródromo escolhido, antes de fechar o plano. */
+  /** Weather for the chosen airport, before the plan is settled. */
   async preview(plan: Plan) {
     if (this.demo && plan.airports[0] !== this.demo.world.airport.icao) {
       const airport = this.airports.get(plan.airports[0])
@@ -313,7 +315,7 @@ export class Engine extends EventEmitter {
   }
 
   savePlan(plan: Plan) {
-    if (!parseCallsign(plan.callsign)) throw new Error('Indicativo inválido')
+    if (!parseCallsign(plan.callsign)) throw new Error('Invalid callsign')
     this.s.plan = plan
     const icao = plan.airports[0]
     if (icao && /^\d{4,5}$/.test(plan.ta)) this.store.update({ transitionAltitude: { ...this.store.settings.transitionAltitude, [icao]: plan.ta } })
@@ -347,7 +349,7 @@ export class Engine extends EventEmitter {
 
   setCompact(on: boolean) { this.compact = on; this.changed() }
 
-  /** Mostra o voo na tela do Aurora. Só a visão do controlador muda. */
+  /** Shows the flight on the Aurora screen. Only the controller's own view changes. */
   async select(callsign: string) {
     await this.aurora?.request('ZSTR', String(callsign))
     this.selected = String(callsign)
@@ -372,6 +374,7 @@ export class Engine extends EventEmitter {
     const before = this.store.settings
     this.store.update(patch)
     const after = this.store.settings
+    if (before.language !== after.language) { setLanguage(after.language); void this.refreshWeather() }
     if (!this.demo && (before.auroraHost !== after.auroraHost || before.auroraPort !== after.auroraPort)) this.connectAurora(after.auroraHost, after.auroraPort)
     this.changed()
   }
@@ -382,7 +385,7 @@ export class Engine extends EventEmitter {
   }
   refresh() { void this.refreshWeather(); void this.refreshNetwork() }
 
-  // ---------- Treino ----------
+  // ---------- Training ----------
 
   private async startDemo(airport: NonNullable<ReturnType<Airports['get']>>) {
     this.endDemo()

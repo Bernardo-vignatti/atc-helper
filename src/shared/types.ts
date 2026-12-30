@@ -1,3 +1,5 @@
+import type { Language } from './i18n.ts'
+
 export type Position = 'DEL' | 'GND' | 'TWR' | 'APP' | 'DEP' | 'CTR' | 'FSS'
 
 export interface Runway { id: string; heading: number; lengthFt: number; exact: boolean }
@@ -23,7 +25,7 @@ export interface Flight {
   altitude: number; gs: number; heading: number; onGround: boolean
   squawk: string
   phase: Phase
-  /** NM até o aeródromo relacionado. */
+  /** NM to the related airport. */
   distance: number | null
   etaMin: number | null
   assigned: Assigned | null
@@ -65,6 +67,7 @@ export interface Summary { callsign: string; startedAt: number; endedAt: number;
 
 export interface Settings {
   vid: string
+  language: Language
   theme: 'night' | 'day'
   sound: boolean
   tailwindLimit: number
@@ -84,7 +87,7 @@ export interface Settings {
 export type UpdatePhase = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported'
 export interface AppInfo { version: string; update: { phase: UpdatePhase; version: string; progress: number; notes: string } }
 
-/** O que a janela recebe: o estado do motor mais os dados do próprio aplicativo. */
+/** What the window receives: the engine state plus the app's own data. */
 export type ViewState = AppState & { app: AppInfo }
 
 export interface AppState {

@@ -2,13 +2,16 @@ import { EventEmitter } from 'node:events'
 import { createConnection, type Socket } from 'node:net'
 import { ALLOWED, matchReply } from './protocol.ts'
 
+/** Aurora is closed or silent, as opposed to answering with a refusal. */
+export class LinkError extends Error {}
+
 interface Job { command: string; arg?: string; resolve: (f: string[]) => void; reject: (e: Error) => void }
 
 export interface ClientOptions { host: string; port: number; minGapMs?: number; timeoutMs?: number; reconnectMs?: number }
 
 /**
- * Um comando por vez e no máximo quatro por segundo. O Aurora não numera as respostas, e o excesso
- * de comandos já foi apontado como causa de queda da rede em outro projeto.
+ * One command at a time and four per second at most. Aurora does not number its answers, and too many
+ * commands have been reported to drop the network connection in another project.
  */
 export class AuroraClient extends EventEmitter {
   connected = false
@@ -38,13 +41,13 @@ export class AuroraClient extends EventEmitter {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     if (this.pumpTimer) clearTimeout(this.pumpTimer)
     this.reconnectTimer = this.pumpTimer = null
-    this.drop('Conexão encerrada')
+    this.drop('Connection closed')
   }
 
   request(command: string, arg?: string): Promise<string[]> {
-    if (!ALLOWED.has(command)) return Promise.reject(new Error(`Comando ${command} não é permitido nesta versão`))
-    if (arg !== undefined && !/^[A-Z0-9_-]{1,16}$/.test(arg)) return Promise.reject(new Error('Argumento inválido'))
-    if (!this.connected) return Promise.reject(new Error('Aurora desconectado'))
+    if (!ALLOWED.has(command)) return Promise.reject(new Error(`Command ${command} is not allowed in this version`))
+    if (arg !== undefined && !/^[A-Z0-9_-]{1,16}$/.test(arg)) return Promise.reject(new Error('Invalid argument'))
+    if (!this.connected) return Promise.reject(new LinkError('Aurora disconnected'))
     return new Promise((resolve, reject) => {
       this.queue.push({ command, arg, resolve, reject })
       this.pump()
@@ -64,7 +67,7 @@ export class AuroraClient extends EventEmitter {
     socket.on('error', (e: NodeJS.ErrnoException) => { this.lastError = e.code ?? e.message })
     socket.on('close', () => {
       if (this.socket !== socket) return
-      this.drop('Aurora desconectado')
+      this.drop('Aurora disconnected')
       if (!this.closed) this.reconnectTimer = setTimeout(() => this.open(), this.o.reconnectMs)
     })
   }
@@ -78,7 +81,7 @@ export class AuroraClient extends EventEmitter {
     if (this.current) clearTimeout(this.current.timer)
     this.current = null
     this.queue = []
-    for (const j of pending) j.reject(new Error(reason))
+    for (const j of pending) j.reject(new LinkError(reason))
     this.connected = false
     this.emit('link', false)
   }
@@ -94,7 +97,7 @@ export class AuroraClient extends EventEmitter {
     this.lastSend = Date.now()
     const timer = setTimeout(() => {
       this.current = null
-      job.reject(new Error(`O Aurora não respondeu a ${job.command}`))
+      job.reject(new LinkError(`Aurora did not answer ${job.command}`))
       this.pump()
     }, this.o.timeoutMs)
     this.current = { job, timer }
@@ -105,7 +108,7 @@ export class AuroraClient extends EventEmitter {
     this.buffer += chunk
     const lines = this.buffer.split(/\r?\n/)
     this.buffer = lines.pop() ?? ''
-    // Sem quebra de linha não há pacote: evita crescer sem limite se a porta for de outro programa.
+    // No line break, no packet: keeps this from growing forever if the port belongs to another program.
     if (this.buffer.length > 1_000_000) this.buffer = ''
     for (const line of lines) {
       if (!this.current || !line) continue

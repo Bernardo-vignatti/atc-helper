@@ -9,6 +9,7 @@ import { Onboarding } from './pages/Onboarding.tsx'
 import { Session } from './pages/Session.tsx'
 import { SettingsPage } from './pages/Settings.tsx'
 import { Summary } from './pages/Summary.tsx'
+import { setLanguage, t } from '../../shared/i18n.ts'
 
 type Tab = 'home' | 'session' | 'settings'
 
@@ -19,27 +20,29 @@ export function App() {
   const stage = s?.stage
   const theme = s?.settings.theme
   useEffect(() => { if (theme) document.documentElement.dataset.theme = theme }, [theme])
-  // A sessão manda na tela: ao começar ou terminar, a aba acompanha.
+  // The session drives the screen: when it starts or ends, the tab follows.
   useEffect(() => { if (stage) setTab(stage === 'home' ? 'home' : 'session') }, [stage])
   const main = useRef<HTMLElement>(null)
   useEffect(() => { main.current?.scrollTo(0, 0) }, [tab, stage])
   if (!s) return null
+  setLanguage(s.settings.language)
+  document.documentElement.lang = s.settings.language === 'pt' ? 'pt-BR' : 'en'
 
   if (s.compact && s.stage === 'control') return <><div className="titlebar">{s.plan?.callsign}</div><main className="compact"><Control s={s} /></main></>
 
   const running = s.stage !== 'home'
   const slim = s.stage === 'control' && tab === 'session'
   const items: { id: Tab; label: string; icon: typeof House; dot?: boolean }[] = [
-    { id: 'home', label: 'Painel', icon: House },
-    { id: 'session', label: s.stage === 'control' ? s.plan!.callsign : 'Sessão', icon: s.stage === 'control' ? Radar : TowerControl, dot: s.alerts.length > 0 },
-    { id: 'settings', label: 'Configurações', icon: Settings2 },
+    { id: 'home', label: t('Dashboard'), icon: House },
+    { id: 'session', label: s.stage === 'control' ? s.plan!.callsign : t('Session'), icon: s.stage === 'control' ? Radar : TowerControl, dot: s.alerts.length > 0 },
+    { id: 'settings', label: t('Settings'), icon: Settings2 },
   ]
   const { update } = s.app
   return (
     <>
-      <div className="titlebar">ATC-Helper{s.demo && <em>Treino: tráfego simulado</em>}</div>
+      <div className="titlebar">ATC-Helper{s.demo && <em>{t('Training: simulated traffic')}</em>}</div>
       <motion.aside className={`side ${slim ? 'slim' : ''}`} initial={false} animate={{ width: slim ? 68 : 236 }}>
-        <div className="brand"><img src={logo} alt="" /><span><b>ATC-Helper</b><small>ao lado do Aurora</small></span></div>
+        <div className="brand"><img src={logo} alt="" /><span><b>ATC-Helper</b><small>{t('next to Aurora')}</small></span></div>
         <nav>
           {items.map(({ id, label, icon: Icon, dot }) => (
             <button key={id} className={tab === id ? 'on' : ''} title={slim ? label : undefined} aria-label={label} aria-current={tab === id ? 'page' : undefined}
@@ -50,9 +53,9 @@ export function App() {
           ))}
         </nav>
         <footer>
-          {update.phase === 'downloading' && <span className="tag"><Loader size={14} className="spin" /><span>Baixando {update.version}, {update.progress}%</span></span>}
-          {update.phase === 'ready' && !(s.stage === 'control' && !s.demo) && <button className="btn accent" title={`Atualizar para ${update.version}`} onClick={() => void call('installUpdate')}><Download size={16} /><span>Atualizar para {update.version}</span></button>}
-          <button className="btn quiet" aria-label="Sair do ATC-Helper" title="Fechar de vez. O X só esconde na bandeja" onClick={() => void call('quit')}><Power size={16} /><span>Sair</span></button>
+          {update.phase === 'downloading' && <span className="tag"><Loader size={14} className="spin" /><span>{t('Downloading {version}, {progress}%', { version: update.version, progress: update.progress })}</span></span>}
+          {update.phase === 'ready' && !(s.stage === 'control' && !s.demo) && <button className="btn accent" title={t('Update to {version}', { version: update.version })} onClick={() => void call('installUpdate')}><Download size={16} /><span>{t('Update to {version}', { version: update.version })}</span></button>}
+          <button className="btn quiet" aria-label={t('Quit ATC-Helper')} title={t('Close it for good. The X only hides it in the tray')} onClick={() => void call('quit')}><Power size={16} /><span>{t('Quit')}</span></button>
         </footer>
       </motion.aside>
       <main ref={main} className={slim ? 'wide' : ''}>

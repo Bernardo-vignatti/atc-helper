@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import type { World } from './world.ts'
 
-/** Aurora falso: aceita conexões locais e responde pelo mundo simulado. */
+/** Fake Aurora: accepts local connections and answers for the simulated world. */
 export function serveWorld(world: World, port = 0): Promise<{ port: number; server: Server; close: () => void }> {
   const sockets = new Set<import('node:net').Socket>()
   const server = createServer((s) => {

@@ -8,7 +8,7 @@ interface Saved { settings: Omit<Settings, 'hasAisweb'>; aisweb: string | null; 
 
 const DEFAULTS: Saved = {
   settings: {
-    vid: '', theme: 'night', sound: true, tailwindLimit: 5, arrivalHorizonMin: 60, levelCheck: true,
+    vid: '', language: 'en', theme: 'night', sound: true, tailwindLimit: 5, arrivalHorizonMin: 60, levelCheck: true,
     startWithWindows: true, autoUpdate: true, onboarded: false, trayHintShown: false,
     auroraHost: '127.0.0.1', auroraPort: 1130, templates: {}, transitionAltitude: {},
   },
@@ -20,17 +20,18 @@ export class Store {
   private readonly file: string
   private readonly vault: Vault
 
-  constructor(file: string, vault: Vault) {
+  constructor(file: string, vault: Vault, firstRun: Partial<Settings> = {}) {
     this.file = file
     this.vault = vault
     this.data = structuredClone(DEFAULTS)
+    Object.assign(this.data.settings, firstRun)
     if (existsSync(file)) {
       try {
         const saved = JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved>
         this.data = { ...this.data, ...saved, settings: { ...this.data.settings, ...saved.settings } }
       } catch {
-        // Arquivo corrompido: guarda uma cópia e recomeça com o padrão.
-        renameSync(file, `${file}.corrompido`)
+        // Corrupted file: keeps a copy and starts over with the defaults.
+        renameSync(file, `${file}.corrupt`)
       }
     }
   }
@@ -46,7 +47,7 @@ export class Store {
 
   setSummary(s: Summary) { this.data.lastSummary = s; this.save() }
 
-  /** Devolve false quando o sistema não oferece cofre: a chave nunca é gravada em texto puro. */
+  /** False when the system has no vault: the key is never written in plain text. */
   setAisweb(apiKey: string, apiPass: string): boolean {
     if (!apiKey || !apiPass) { this.data.aisweb = null; this.save(); return true }
     const secret = this.vault.encrypt(JSON.stringify({ apiKey, apiPass }))

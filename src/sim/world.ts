@@ -7,7 +7,7 @@ interface SimFlight {
   squawk: string; assigned: string; mode: 'arr' | 'dep' | 'cross'; startAt: number; assumedBy: string; gate: string; waypoint: string; clearedAlt: string
 }
 
-/** Tráfego fictício em volta de um aeródromo, para treinar e testar sem Aurora e sem rede. */
+/** Fictional traffic around an airport, to train and test without Aurora or the network. */
 export class World {
   readonly airport: Airport
   flights: SimFlight[] = []
@@ -46,7 +46,7 @@ export class World {
     this.flights.push({ ...base, callsign: 'ARG1240', dep: 'SAEZ', arr: 'SBGL', type: 'B738', wake: 'M', level: 'F350', lat: la, lon: lo, altitude: 35000, gs: 455, heading: 35, state: 'En Route', squawk: '1534', assigned: '1534', mode: 'cross' })
   }
 
-  /** O controlador fictício "conectou no Aurora". */
+  /** The fictional controller "connected in Aurora". */
   connect(callsign: string, atis: World['atis']) {
     this.station = callsign
     this.atis = atis
@@ -79,7 +79,7 @@ export class World {
       }
       ;[f.lat, f.lon] = project(f.lat, f.lon, f.heading, (f.gs / 3600) * seconds)
     }
-    // Um imprevisto por treino: a chegada mais distante declara emergência aos 90 segundos.
+    // One surprise per training: a distant arrival declares an emergency after 90 seconds.
     if (this.t >= 90) this.flights.find((f) => f.callsign === 'AZU4105')!.squawk = '7700'
   }
 
@@ -90,7 +90,7 @@ export class World {
     return `${this.airport.icao} ${p(d.getUTCDate())}${p(d.getUTCHours())}00Z ${String(Math.round(((this.rwy + 20) % 360) / 10) * 10).padStart(3, '0')}12KT 9999 FEW030 24/17 Q1017`
   }
 
-  /** Mesmo formato do feed público da IVAO. */
+  /** Same format as the IVAO public feed. */
   feed() {
     const a = this.atis
     const text = a ? `${this.airport.city} ATIS Information ALPHA recorded at 0000z ${this.metar()} ARR RWY ${a.arr.join(' ')} DEP RWY ${a.dep.join(' ')} ${a.tl ? `TL ${a.tl}` : ''} ${a.ta ? `TA ${a.ta}ft` : ''}` : ''
@@ -100,14 +100,14 @@ export class World {
         pilots: this.flights.map((f) => ({
           callsign: f.callsign,
           lastTrack: { altitude: Math.round(f.altitude), groundSpeed: Math.round(f.gs), heading: Math.round(f.heading), latitude: f.lat, longitude: f.lon, onGround: f.onGround, state: f.state, transponder: Number(f.squawk) },
-          flightPlan: f.plan ? { departureId: f.dep, arrivalId: f.arr, alternativeId: null, route: f.route, remarks: 'PBN/A1B1C1D1 OPR/SIMULADO', level: f.level, flightRules: 'I', departureTime: 0, aircraftId: f.type, aircraft: { icaoCode: f.type, wakeTurbulence: f.wake } } : null,
+          flightPlan: f.plan ? { departureId: f.dep, arrivalId: f.arr, alternativeId: null, route: f.route, remarks: 'PBN/A1B1C1D1 OPR/SIMULATED', level: f.level, flightRules: 'I', departureTime: 0, aircraftId: f.type, aircraft: { icaoCode: f.type, wakeTurbulence: f.wake } } : null,
         })),
-        atcs: this.station ? [{ callsign: this.station, userId: this.vid, atcSession: { frequency: 118.4 }, atis: { lines: ['voz.simulada', ...(text ? [text] : [])], revision: this.letter } }] : [],
+        atcs: this.station ? [{ callsign: this.station, userId: this.vid, atcSession: { frequency: 118.4 }, atis: { lines: ['simulated.voice', ...(text ? [text] : [])], revision: this.letter } }] : [],
       },
     }
   }
 
-  /** Responde a uma linha do protocolo do Aurora. */
+  /** Answers one line of the Aurora protocol. */
   answer(line: string): string {
     const [head, arg] = line.trim().split(';')
     const f = this.flights.find((x) => x.callsign === arg)

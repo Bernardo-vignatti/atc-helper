@@ -21,7 +21,7 @@ export function duration(ms: number) {
 }
 
 let audio: AudioContext | null = null
-/** Dois tons curtos. O grave é um lembrete, o agudo é uma emergência. */
+/** Short tones. The low ones are a reminder, the high ones an emergency. */
 export function chime(kind: 'soft' | 'urgent') {
   audio ??= new AudioContext()
   const tones = kind === 'urgent' ? [880, 660, 880] : [520, 660]
@@ -38,7 +38,7 @@ export function chime(kind: 'soft' | 'urgent') {
   })
 }
 
-/** Toca uma vez por aviso novo e por timer encerrado. */
+/** Plays once per new alert and per finished timer. */
 export function useSounds(s: ViewState | null) {
   const heard = useRef(new Set<string>())
   useEffect(() => {

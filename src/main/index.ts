@@ -1,4 +1,4 @@
-// Janela, bandeja e ciclo de vida. Quem conversa com o Aurora e com a rede é o Engine.
+// Window, tray and lifecycle. The Engine is the one talking to Aurora and to the network.
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import updater from 'electron-updater'
@@ -9,6 +9,7 @@ import { Engine } from './engine.ts'
 import { Store } from './store.ts'
 import { useFetch } from './sources/http.ts'
 import { createUpdates } from './updates.ts'
+import { t } from '../shared/i18n.ts'
 
 const NAME = 'ATC-Helper'
 const LINK_HOSTS = new Set(['webeye.ivao.aero', 'wiki.ivao.aero', 'wiki.br.ivao.aero', 'vectoratc.vercel.app', 'aisweb.decea.mil.br', 'github.com'])
@@ -26,8 +27,8 @@ function main() {
   const data = app.getPath('userData')
   const log = join(data, 'atc-helper.log')
   mkdirSync(data, { recursive: true })
-  try { if (statSync(log).size > 1e6) renameSync(log, `${log}.antigo`) } catch { /* ainda não existe */ }
-  const note = (e: unknown) => { try { appendFileSync(log, `${new Date().toISOString()} ${e instanceof Error ? e.stack : String(e)}\n`) } catch { /* disco cheio */ } }
+  try { if (statSync(log).size > 1e6) renameSync(log, `${log}.old`) } catch { /* not there yet */ }
+  const note = (e: unknown) => { try { appendFileSync(log, `${new Date().toISOString()} ${e instanceof Error ? e.stack : String(e)}\n`) } catch { /* disk full */ } }
   process.on('uncaughtException', note)
   process.on('unhandledRejection', note)
 
@@ -35,9 +36,9 @@ function main() {
   const store = new Store(join(data, 'atc-helper.json'), {
     encrypt: (s) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null),
     decrypt: (s) => { try { return safeStorage.decryptString(Buffer.from(s, 'base64')) } catch { return null } },
-  })
+  }, { language: app.getLocale().startsWith('pt') ? 'pt' : 'en' })
   const engine = new Engine(store, new Airports(join(resources, 'airports.json')))
-  // Sem isto o Chromium baixa um dicionário que o app não usa.
+  // Without this, Chromium downloads a dictionary the app does not use.
   session.defaultSession.setSpellCheckerLanguages([])
   const inSession = () => ['verify', 'control'].includes(engine.state().stage) && !engine.state().demo
   const updates = createUpdates({
@@ -45,7 +46,7 @@ function main() {
     automatic: () => store.settings.autoUpdate,
     busy: inSession,
     changed: () => send(engine.state()),
-    onReady: (version) => { if (!win?.isFocused()) notify(`ATC-Helper ${version} pronto`, store.settings.autoUpdate ? 'A instalação acontece quando você fechar o app, ou agora pelo painel.' : 'Abra o painel para instalar.') },
+    onReady: (version) => { if (!win?.isFocused()) notify(t('ATC-Helper {version} is ready', { version }), store.settings.autoUpdate ? t('It installs when you quit the app, or now from the dashboard.') : t('Open the dashboard to install it.')) },
   })
   const view = (s: AppState): ViewState => ({ ...s, app: { version: app.getVersion(), update: updates.state } })
 
@@ -53,7 +54,7 @@ function main() {
   let quitting = false
   const send = (s: AppState) => { if (win && !win.isDestroyed()) win.webContents.send('state', view(s)) }
 
-  // ---------- Janela ----------
+  // ---------- Window ----------
 
   const colors = () => COLORS[store.settings.theme]
   function open() {
@@ -71,7 +72,7 @@ function main() {
     })
     win.setMenu(null)
     win.once('ready-to-show', () => win?.show())
-    // A janela só mostra a própria interface. Links conhecidos abrem no navegador.
+    // The window only shows its own interface. Known links open in the browser.
     win.webContents.setWindowOpenHandler(({ url }) => {
       const u = URL.parse(url)
       if (u?.protocol === 'https:' && LINK_HOSTS.has(u.hostname)) void shell.openExternal(url)
@@ -85,7 +86,7 @@ function main() {
       win?.hide()
       if (!store.settings.trayHintShown) {
         store.update({ trayHintShown: true })
-        notify('O ATC-Helper continua aberto', 'Ele fica ao lado do relógio e avisa se algo precisar de você. Para fechar de vez, use Sair no menu do ícone.')
+        notify(t('ATC-Helper is still running'), t('It stays by the clock and tells you if something needs you. To close it for good, use Quit in the icon menu.'))
       }
     })
     win.on('closed', () => { win = null })
@@ -107,7 +108,7 @@ function main() {
     win.setAlwaysOnTop(on, 'floating')
   }
 
-  // ---------- Bandeja e notificações ----------
+  // ---------- Tray and notifications ----------
 
   function notify(title: string, body: string) {
     if (!Notification.isSupported()) return
@@ -121,54 +122,54 @@ function main() {
   let trayMenu = ''
   function updateTray(s: AppState) {
     const critical = s.alerts.filter((a) => a.severity === 'critical').length
-    const status = s.stage === 'control' && s.plan ? `Controlando ${s.plan.callsign}${s.demo ? ' (treino)' : ''}` : s.links.aurora.state === 'ok' ? 'Aurora conectado' : 'Esperando o Aurora'
-    const alerts = critical ? `${critical} em emergência` : s.alerts.length ? `${s.alerts.length} avisos` : 'Nenhum aviso'
-    // Refazer o menu fecharia ele na cara do usuário, então só quando algo muda.
+    const status = s.stage === 'control' && s.plan ? (s.demo ? t('Controlling {callsign} (training)', { callsign: s.plan.callsign }) : t('Controlling {callsign}', { callsign: s.plan.callsign })) : s.links.aurora.state === 'ok' ? t('Aurora connected') : t('Waiting for Aurora')
+    const alerts = critical ? t('In emergency: {n}', { n: critical }) : s.alerts.length ? t('Alerts: {n}', { n: s.alerts.length }) : t('No alerts')
+    // Rebuilding the menu would close it in the user's face, so only when something changes.
     if (trayMenu === status + alerts) return
     trayMenu = status + alerts
     tray.setToolTip(`${NAME}: ${status}`)
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Abrir o ATC-Helper', click: open },
+      { label: t('Open ATC-Helper'), click: open },
       { type: 'separator' },
       { label: status, enabled: false },
       { label: alerts, enabled: false },
       { type: 'separator' },
-      { label: 'Sair', click: () => app.quit() },
+      { label: t('Quit'), click: () => app.quit() },
     ]))
   }
 
-  // Com a janela escondida ou atrás do Aurora, o que é urgente aparece como notificação.
+  // With the window hidden or behind Aurora, what is urgent shows up as a notification.
   const told = new Set<string>()
   function announce(s: AppState) {
     if (s.stage !== 'control') { told.clear(); return }
     for (const a of s.alerts) if (a.severity === 'critical' && !told.has(a.id)) { told.add(a.id); if (!win?.isFocused()) notify(a.title, a.action) }
-    for (const t of s.timers) if (t.endsAt <= s.now && !told.has(t.id)) { told.add(t.id); if (!win?.isFocused()) notify('Tempo encerrado', t.label) }
+    for (const x of s.timers) if (x.endsAt <= s.now && !told.has(x.id)) { told.add(x.id); if (!win?.isFocused()) notify(t('Time is up'), x.label) }
   }
 
   engine.on('state', (s: AppState) => { send(s); updateTray(s); announce(s) })
   engine.on('compact', setCompact)
 
-  // ---------- Ações da janela ----------
+  // ---------- Window actions ----------
 
   function applyStartup() {
-    if (app.isPackaged && process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: store.settings.startWithWindows, name: NAME, args: ['--bandeja'] })
+    if (app.isPackaged && process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: store.settings.startWithWindows, name: NAME, args: ['--tray'] })
   }
 
   const appActions: Record<string, () => unknown> = {
     checkUpdate: () => updates.check(),
     downloadUpdate: () => updates.download(),
-    installUpdate: () => { if (inSession()) throw new Error('Encerre a sessão antes de atualizar'); updates.install(() => { quitting = true }) },
+    installUpdate: () => { if (inSession()) throw new Error('End the session before updating'); updates.install(() => { quitting = true }) },
     openData: () => shell.openPath(data),
     quit: () => { setImmediate(() => app.quit()) },
   }
-  const trusted = (e: Electron.IpcMainInvokeEvent) => { if (!win || e.senderFrame !== win.webContents.mainFrame) throw new Error('Origem não permitida') }
+  const trusted = (e: Electron.IpcMainInvokeEvent) => { if (!win || e.senderFrame !== win.webContents.mainFrame) throw new Error('Origin not allowed') }
   ipcMain.handle('state', (e) => { trusted(e); return view(engine.state()) })
   ipcMain.handle('copy', (e, text: string) => { trusted(e); clipboard.writeText(String(text)) })
   ipcMain.handle('compact', (e, on: boolean) => { trusted(e); setCompact(Boolean(on)); engine.setCompact(Boolean(on)) })
   ipcMain.handle('call', async (e, action: string, ...args: unknown[]) => {
     trusted(e)
     if (Object.hasOwn(appActions, action)) return void (await appActions[action]())
-    if (!(Engine.ACTIONS as readonly string[]).includes(action)) throw new Error(`Ação desconhecida: ${action}`)
+    if (!(Engine.ACTIONS as readonly string[]).includes(action)) throw new Error(`Unknown action: ${action}`)
     const result = await (engine as unknown as Record<string, (...a: unknown[]) => unknown>)[action](...args)
     if (action === 'updateSettings') {
       applyStartup()
@@ -178,7 +179,7 @@ function main() {
   })
 
   app.on('second-instance', open)
-  app.on('window-all-closed', () => {}) // continua na bandeja
+  app.on('window-all-closed', () => {}) // keeps running in the tray
   app.on('before-quit', () => { quitting = true; engine.stop() })
 
   setTimeout(() => void updates.check(), 8_000)
@@ -188,5 +189,6 @@ function main() {
   applyStartup()
   updateTray(engine.state())
   engine.start()
-  if (!process.argv.includes('--bandeja')) open()
+  // --bandeja is what version 1.0.0 registered to start with Windows.
+  if (!process.argv.some((a) => a === '--tray' || a === '--bandeja')) open()
 }

@@ -1,5 +1,5 @@
-// Atualização de verdade contra uma release falsa: acha, baixa, confere o SHA-512 e recusa arquivo adulterado.
-// Roda dentro do Electron: electron e2e/update.mjs
+// A real update against a fake release: finds it, downloads, verifies the SHA-512 and rejects a tampered file.
+// Runs inside Electron: electron e2e/update.mjs
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -12,15 +12,15 @@ import { createUpdates } from '../src/main/updates.ts'
 
 const data = mkdtempSync(join(tmpdir(), 'atc-update-'))
 app.setPath('userData', data)
-setTimeout(() => { console.error('Tempo esgotado'); app.exit(1) }, 40_000)
-app.whenReady().then(run).then(() => { console.log('Atualização: acha, baixa, confere e recusa arquivo adulterado'); app.exit(0) }, (e) => { console.error(e); app.exit(1) })
+setTimeout(() => { console.error('Timed out'); app.exit(1) }, 40_000)
+app.whenReady().then(run).then(() => { console.log('Update: found, downloaded, verified, and the tampered file was rejected'); app.exit(0) }, (e) => { console.error(e); app.exit(1) })
 
 async function run() {
   const setup = randomBytes(3_000_000)
   const sha512 = createHash('sha512').update(setup).digest('base64')
   let tampered = false
   const server = createServer((q, r) => {
-    if (q.url.startsWith('/latest')) return r.end(`version: 999.0.0\npath: Setup.exe\nsha512: ${sha512}\nfiles:\n  - url: Setup.exe\n    sha512: ${sha512}\n    size: ${setup.length}\nreleaseNotes: "<p>Teste</p>"\n`)
+    if (q.url.startsWith('/latest')) return r.end(`version: 999.0.0\npath: Setup.exe\nsha512: ${sha512}\nfiles:\n  - url: Setup.exe\n    sha512: ${sha512}\n    size: ${setup.length}\nreleaseNotes: "<p>Test</p>"\n`)
     if (q.url.startsWith('/Setup.exe')) return r.end(tampered ? randomBytes(setup.length) : setup)
     r.statusCode = 404
     r.end()
@@ -43,12 +43,12 @@ async function run() {
     return { ...updates.state, file }
   }
   tampered = true
-  assert.equal((await attempt()).phase, 'error', 'arquivo adulterado precisa ser recusado')
+  assert.equal((await attempt()).phase, 'error', 'a tampered file must be rejected')
   tampered = false
   const good = await attempt()
   assert.equal(good.phase, 'ready')
   assert.equal(good.version, '999.0.0')
-  assert.equal(good.notes, 'Teste')
+  assert.equal(good.notes, 'Test')
   assert.deepEqual(readFileSync(good.file), setup)
   server.close()
 }

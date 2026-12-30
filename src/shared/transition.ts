@@ -1,7 +1,7 @@
 /**
- * Nível de transição pela Tabela 7 da ICA 100-37 (Brasil).
- * A tabela publicada cobre TA de 2000 a 9000 ft. Acima disso o resultado segue o mesmo
- * passo da tabela e sai marcado como estimado, para o controlador conferir no manual local.
+ * Transition level from Table 7 of ICA 100-37 (Brazil).
+ * The published table covers a TA from 2000 to 9000 ft. Above that, the result follows the same
+ * step and is flagged as estimated, so the controller checks the local manual.
  */
 const BANDS: [number, number][] = [[942.2, 959.4], [959.5, 977.1], [977.2, 995.0], [995.1, 1013.2], [1013.3, 1031.6], [1031.7, 1050.3]]
 

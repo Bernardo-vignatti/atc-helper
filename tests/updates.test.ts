@@ -6,7 +6,7 @@ function setup(o: { automatic?: boolean; busy?: boolean } = {}) {
   const env = { automatic: o.automatic ?? true, busy: o.busy ?? false }
   const u = Object.assign(new EventEmitter(), {
     autoDownload: true, autoInstallOnAppQuit: true,
-    checkForUpdates: vi.fn(async () => { u.emit('update-available', { version: '0.2.0', releaseNotes: '<ul><li>Uma</li><li>Duas</li></ul>' }) }),
+    checkForUpdates: vi.fn(async () => { u.emit('update-available', { version: '0.2.0', releaseNotes: '<ul><li>One</li><li>Two</li></ul>' }) }),
     downloadUpdate: vi.fn(async () => { u.emit('download-progress', { percent: 41.6 }); u.emit('update-downloaded', { version: '0.2.0' }) }),
     quitAndInstall: vi.fn(),
   })
@@ -15,15 +15,15 @@ function setup(o: { automatic?: boolean; busy?: boolean } = {}) {
   return { u, env, onReady, updates }
 }
 
-describe('atualização', () => {
-  it('baixa sozinha e deixa para instalar ao fechar', async () => {
+describe('updates', () => {
+  it('downloads by itself and installs on quit', async () => {
     const { u, updates, onReady } = setup()
     await updates.check()
-    expect(updates.state).toMatchObject({ phase: 'ready', version: '0.2.0', notes: '• Uma\n• Duas' })
+    expect(updates.state).toMatchObject({ phase: 'ready', version: '0.2.0', notes: '• One\n• Two' })
     expect(u.autoInstallOnAppQuit).toBe(true)
     expect(onReady).toHaveBeenCalledWith('0.2.0')
   })
-  it('espera a sessão terminar', async () => {
+  it('waits for the session to end', async () => {
     const { u, env, updates } = setup({ busy: true })
     await updates.check()
     await updates.tick()
@@ -32,7 +32,7 @@ describe('atualização', () => {
     await updates.tick()
     expect(updates.state.phase).toBe('ready')
   })
-  it('desligada, só avisa e obedece aos cliques', async () => {
+  it('when off, only tells and follows the clicks', async () => {
     const { u, updates } = setup({ automatic: false })
     await updates.check()
     expect(updates.state.phase).toBe('available')
@@ -43,7 +43,7 @@ describe('atualização', () => {
     updates.install(() => {})
     expect(u.quitAndInstall).toHaveBeenCalledWith(true, true)
   })
-  it('sobrevive a falha de rede e tenta de novo', async () => {
+  it('survives a network failure and tries again', async () => {
     const { u, updates } = setup()
     u.checkForUpdates.mockRejectedValueOnce(new Error('sem rede'))
     await updates.check()
@@ -51,5 +51,5 @@ describe('atualização', () => {
     await updates.check()
     expect(updates.state.phase).toBe('ready')
   })
-  it('limpa as notas', () => expect(plainNotes('<h2>0.2</h2><p>A &amp; B<script>x</script></p>')).toBe('0.2\nA & Bx'))
+  it('cleans up the notes', () => expect(plainNotes('<h2>0.2</h2><p>A &amp; B<script>x</script></p>')).toBe('0.2\nA & Bx'))
 })

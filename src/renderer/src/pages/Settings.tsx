@@ -4,37 +4,38 @@ import type { ViewState } from '../../../shared/types.ts'
 import { call, chime } from '../lib.ts'
 import { Card, Light, Page, Slider, Switch } from '../ui.tsx'
 import { RELEASES } from './Dashboard.tsx'
-import { setSettings, ThemePicker, VidField } from './Onboarding.tsx'
+import { LanguagePicker, setSettings, ThemePicker, VidField } from './Onboarding.tsx'
+import { t } from '../../../shared/i18n.ts'
 
-const UPDATE_TEXT = { idle: 'Verifica sozinho ao abrir', checking: 'Procurando versão nova', current: 'Você está na versão mais recente', available: 'Há uma versão nova', downloading: 'Baixando a versão nova', ready: 'Versão nova baixada', error: 'Não foi possível verificar agora', unsupported: 'A atualização automática funciona só no app instalado' }
+const updateText = () => ({ idle: t('Checks by itself when it opens'), checking: t('Looking for a new version'), current: t('You have the latest version'), available: t('There is a new version'), downloading: t('Downloading the new version'), ready: t('New version downloaded'), error: t('Could not check right now'), unsupported: t('Automatic updates only work in the installed app') })
 
 export function SettingsPage({ s }: { s: ViewState }) {
   const { settings, app } = s
   return (
-    <Page title="Configurações" subtitle="As mudanças valem na hora.">
+    <Page title={t('Settings')} subtitle={t('Changes apply right away.')}>
       <div className="two">
-        <Card title="Aparência"><ThemePicker value={settings.theme} /></Card>
-        <Card title="Você">
+        <Card title={t('Language and appearance')}><LanguagePicker id="settings" value={settings.language} /><ThemePicker value={settings.theme} /></Card>
+        <Card title={t('You')}>
           <VidField value={settings.vid} onSave={(vid) => void setSettings({ vid })} />
-          <Switch label="Abrir com o Windows" hint="Fica escondido na bandeja" on={settings.startWithWindows} onChange={(startWithWindows) => void setSettings({ startWithWindows })} />
+          <Switch label={t('Start with Windows')} hint={t('Stays hidden in the tray')} on={settings.startWithWindows} onChange={(startWithWindows) => void setSettings({ startWithWindows })} />
         </Card>
-        <Card title="Avisos">
-          <Switch label="Sons de aviso" hint="Um toque por aviso novo" on={settings.sound} onChange={(sound) => { void setSettings({ sound }); if (sound) chime('soft') }} />
-          <Switch label="Conferir nível de cruzeiro" hint="Par ou ímpar para o rumo, antes da decolagem" on={settings.levelCheck} onChange={(levelCheck) => void setSettings({ levelCheck })} />
-          <Slider label="Avisar vento de cauda acima de" value={settings.tailwindLimit} min={0} max={15} unit="kt" onChange={(tailwindLimit) => void setSettings({ tailwindLimit })} />
-          <Slider label="Mostrar chegadas até" value={settings.arrivalHorizonMin} min={15} max={180} step={15} unit="min" onChange={(arrivalHorizonMin) => void setSettings({ arrivalHorizonMin })} />
+        <Card title={t('Alerts')}>
+          <Switch label={t('Alert sounds')} hint={t('One tone per new alert')} on={settings.sound} onChange={(sound) => { void setSettings({ sound }); if (sound) chime('soft') }} />
+          <Switch label={t('Check the cruise level')} hint={t('Even or odd for the track, before takeoff')} on={settings.levelCheck} onChange={(levelCheck) => void setSettings({ levelCheck })} />
+          <Slider label={t('Warn about tailwind above')} value={settings.tailwindLimit} min={0} max={15} unit="kt" onChange={(tailwindLimit) => void setSettings({ tailwindLimit })} />
+          <Slider label={t('Show arrivals up to')} value={settings.arrivalHorizonMin} min={15} max={180} step={15} unit="min" onChange={(arrivalHorizonMin) => void setSettings({ arrivalHorizonMin })} />
         </Card>
         <AuroraCard s={s} />
         <AiswebCard on={settings.hasAisweb} />
-        <Card title="Sobre" tag={<span className="tag mono">{app.version}</span>}>
-          <p className="help">{UPDATE_TEXT[app.update.phase]}{app.update.version && ['available', 'downloading', 'ready'].includes(app.update.phase) ? `: ${app.update.version}. Veja no painel.` : '.'}</p>
-          <Switch label="Atualizar sozinho" hint="Baixa das releases do GitHub e instala ao fechar, nunca durante uma sessão" on={settings.autoUpdate} onChange={(autoUpdate) => void setSettings({ autoUpdate })} />
+        <Card title={t('About')} tag={<span className="tag mono">{app.version}</span>}>
+          <p className="help">{updateText()[app.update.phase]}{app.update.version && ['available', 'downloading', 'ready'].includes(app.update.phase) ? `: ${app.update.version}. ${t('See the dashboard.')}` : '.'}</p>
+          <Switch label={t('Update by itself')} hint={t('Downloads from the GitHub releases and installs on exit, never during a session')} on={settings.autoUpdate} onChange={(autoUpdate) => void setSettings({ autoUpdate })} />
           <div className="row">
-            <button className="btn" disabled={!['idle', 'current', 'error'].includes(app.update.phase)} onClick={() => void call('checkUpdate')}><RefreshCw size={15} />Procurar atualização</button>
-            <button className="btn" onClick={() => void call('openData')}><FolderOpen size={15} />Pasta de dados</button>
-            <a className="link" href={RELEASES} target="_blank" rel="noreferrer">Ver todas as versões<ExternalLink size={13} /></a>
+            <button className="btn" disabled={!['idle', 'current', 'error'].includes(app.update.phase)} onClick={() => void call('checkUpdate')}><RefreshCw size={15} />{t('Check for updates')}</button>
+            <button className="btn" onClick={() => void call('openData')}><FolderOpen size={15} />{t('Data folder')}</button>
+            <a className="link" href={RELEASES} target="_blank" rel="noreferrer">{t('See all versions')}<ExternalLink size={13} /></a>
           </div>
-          <p className="note">Código aberto, licença MIT. Ferramenta não oficial, sem vínculo com a IVAO ou o DECEA. Só para simulação.</p>
+          <p className="note">{t('Open source, MIT license. Unofficial tool, not affiliated with IVAO or DECEA. For simulation only.')}</p>
         </Card>
       </div>
     </Page>
@@ -50,11 +51,11 @@ function AuroraCard({ s }: { s: ViewState }) {
     <Card title="Aurora" tag={<span className="row"><Light state={s.links.aurora.state} /></span>}>
       <p className="help">{s.links.aurora.detail}.</p>
       <div className="row fields">
-        <label className="field"><span>Computador</span><input className="mono" value={host} onChange={(e) => setHost(e.target.value.trim())} /></label>
-        <label className="field short"><span>Porta</span><input className="mono" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} /></label>
-        <button className="btn" disabled={!valid || !dirty} onClick={() => void setSettings({ auroraHost: host, auroraPort: +port })}>Salvar</button>
+        <label className="field"><span>{t('Computer')}</span><input className="mono" value={host} onChange={(e) => setHost(e.target.value.trim())} /></label>
+        <label className="field short"><span>{t('Port')}</span><input className="mono" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} /></label>
+        <button className="btn" disabled={!valid || !dirty} onClick={() => void setSettings({ auroraHost: host, auroraPort: +port })}>{t('Save')}</button>
       </div>
-      <p className="note">Mude só se o Aurora estiver em outro PC da sua rede.</p>
+      <p className="note">{t('Change it only if Aurora runs on another PC in your network.')}</p>
     </Card>
   )
 }
@@ -65,21 +66,21 @@ function AiswebCard({ on }: { on: boolean }) {
   const [error, setError] = useState('')
   const save = async (k: string, p: string) => {
     const ok = await call('setAisweb', k, p)
-    setError(ok ? '' : 'O Windows não liberou o cofre de senhas, então a chave não foi salva.')
+    setError(ok ? '' : t('Windows did not open its password vault, so the key was not saved.'))
     if (ok) { setKey(''); setPass(''); void call('refresh') }
   }
   return (
-    <Card title="NOTAM reais do Brasil" tag={<span className={`tag ${on ? 'ok' : ''}`}>{on ? 'ativo' : 'opcional'}</span>}>
-      <p className="help">O DECEA dá uma chave gratuita do AISWEB a cada pessoa. Ela fica cifrada no seu PC. Os NOTAM da IVAO aparecem sem chave.</p>
-      {on ? <button className="btn" onClick={() => void save('', '')}>Remover a chave</button> : (
+    <Card title={t('Real NOTAMs for Brazil')} tag={<span className={`tag ${on ? 'ok' : ''}`}>{on ? t('active') : t('optional')}</span>}>
+      <p className="help">{t('DECEA gives everyone a free AISWEB key. It is stored encrypted on your PC. IVAO NOTAMs show up without a key.')}</p>
+      {on ? <button className="btn" onClick={() => void save('', '')}>{t('Remove the key')}</button> : (
         <div className="row fields">
-          <label className="field"><span>Chave</span><input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></label>
-          <label className="field"><span>Senha</span><input type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} /></label>
-          <button className="btn" disabled={!key || !pass} onClick={() => void save(key, pass)}>Salvar</button>
+          <label className="field"><span>{t('Key')}</span><input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></label>
+          <label className="field"><span>{t('Password')}</span><input type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} /></label>
+          <button className="btn" disabled={!key || !pass} onClick={() => void save(key, pass)}>{t('Save')}</button>
         </div>
       )}
       {error && <p className="bad">{error}</p>}
-      <a className="link" href="https://aisweb.decea.mil.br/?i=publicacoes&p=api" target="_blank" rel="noreferrer">Pedir a chave no AISWEB<ExternalLink size={13} /></a>
+      <a className="link" href="https://aisweb.decea.mil.br/?i=publicacoes&p=api" target="_blank" rel="noreferrer">{t('Get a key from AISWEB')}<ExternalLink size={13} /></a>
     </Card>
   )
 }

@@ -7,7 +7,7 @@ function runwaysAfter(text: string, label: 'ARR' | 'DEP'): string[] {
   return m ? m[1].split(/[ ,/]+/).filter(Boolean) : []
 }
 
-/** Lê o texto de ATIS que o Aurora publica na rede. */
+/** Reads the ATIS text that Aurora publishes on the network. */
 export function parseAtis(text: string, letter = ''): AtisInfo {
   const t = text.toUpperCase().replace(/\s+/g, ' ')
   const word = /\bINFORMATION ([A-Z]+) RECORDED/.exec(t)?.[1]
@@ -22,7 +22,7 @@ export function parseAtis(text: string, letter = ''): AtisInfo {
   }
 }
 
-/** Registro "#ATIS;ATIS;ICAO;arrRwy;depRwy;TRAltitude;TRLevel" do Aurora, sem o comando. */
+/** Aurora's "#ATIS;ATIS;ICAO;arrRwy;depRwy;TRAltitude;TRLevel" record, without the command. */
 export function parseAuroraAtis(f: string[]): AtisInfo | null {
   if (f.length < 6 || !/^[A-Z]{4}$/.test(f[1])) return null
   const rwys = (s: string) => s.toUpperCase().match(/\d{2}[LRC]?/g) ?? []

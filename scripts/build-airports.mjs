@@ -1,5 +1,5 @@
-// Gera resources/airports.json a partir do OurAirports (domínio público).
-// Uso: npm run data            (baixa)   |   npm run data -- <pasta com os CSV>
+// Builds resources/airports.json from OurAirports (public domain).
+// Usage: npm run data          (downloads)   |   npm run data -- <folder with the CSV files>
 import { readFile, writeFile } from 'node:fs/promises'
 
 const BASE = 'https://raw.githubusercontent.com/davidmegginson/ourairports-data/main/'
@@ -33,14 +33,14 @@ function bearing(la1, lo1, la2, lo2) {
 
 const [airports, runways] = await Promise.all([load('airports.csv').then(parseCsv), load('runways.csv').then(parseCsv)])
 const ends = new Map()
-// Parte do cadastro traz "1" em vez de "01".
+// Some records have "1" instead of "01".
 const pad = (id) => (/^\d[LRC]?$/.test(id) ? '0' + id : id)
 for (const r of runways) {
   r.le_ident = pad(r.le_ident)
   r.he_ident = pad(r.he_ident)
   if (r.closed === '1' || !/^\d{2}[LRC]?$/.test(r.le_ident) || !/^\d{2}[LRC]?$/.test(r.he_ident)) continue
   const pos = [r.le_latitude_deg, r.le_longitude_deg, r.he_latitude_deg, r.he_longitude_deg]
-  // Rumo verdadeiro: publicado, senão pelas cabeceiras, senão pelo número da pista (aproximado).
+  // True heading: published, else from the thresholds, else from the runway number (approximate).
   let le = r.le_heading_degT ? Number(r.le_heading_degT) : NaN
   if (!Number.isFinite(le) && pos.every(Boolean)) le = bearing(...pos.map(Number))
   const exact = Number.isFinite(le)
@@ -59,4 +59,4 @@ for (const a of airports) {
 }
 const unique = [...new Map(out.map((a) => [a[0], a])).values()].sort((a, b) => (a[0] < b[0] ? -1 : 1))
 await writeFile('resources/airports.json', JSON.stringify(unique))
-console.log(`${unique.length} aeródromos, ${unique.filter((a) => a[3] === 'BR').length} no Brasil`)
+console.log(`${unique.length} airports, ${unique.filter((a) => a[3] === 'BR').length} in Brazil`)

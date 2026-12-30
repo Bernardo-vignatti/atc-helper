@@ -2,6 +2,7 @@ import { Check, Copy } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CheckState, LinkState } from '../../shared/types.ts'
+import { t } from '../../shared/i18n.ts'
 
 const LIGHTS: Record<LinkState | CheckState, string> = { ok: 'ok', waiting: 'wait', off: 'off', problem: 'bad', skip: 'off' }
 export const Light = ({ state }: { state: LinkState | CheckState }) => <i className={`light ${LIGHTS[state]}`} />
@@ -39,7 +40,7 @@ export function Slider({ label, value, min, max, step = 1, unit, onChange }: { l
   )
 }
 
-/** Escolha única com o destaque deslizando até a opção marcada. */
+/** Single choice, with the highlight sliding to the selected option. */
 export function Segments<T extends string>({ id, value, options, onChange }: { id: string; value: T; options: { value: T; label: string; hint?: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="segments" role="radiogroup">
@@ -53,7 +54,7 @@ export function Segments<T extends string>({ id, value, options, onChange }: { i
   )
 }
 
-export function CopyButton({ text, onCopied, label = 'Copiar' }: { text: string; onCopied?: () => void; label?: string }) {
+export function CopyButton({ text, onCopied, label = t('Copy') }: { text: string; onCopied?: () => void; label?: string }) {
   const [done, setDone] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -62,12 +63,12 @@ export function CopyButton({ text, onCopied, label = 'Copiar' }: { text: string;
       onClick={async () => { await window.atc.copy(text); setDone(true); onCopied?.(); clearTimeout(timer.current); timer.current = setTimeout(() => setDone(false), 1500) }}>
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.span key={done ? 'y' : 'n'} className="btn-in" initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -12, opacity: 0 }}>
-          {done ? <><Check size={15} />Copiado</> : <><Copy size={15} />{label}</>}
+          {done ? <><Check size={15} />{t('Copied')}</> : <><Copy size={15} />{label}</>}
         </motion.span>
       </AnimatePresence>
     </button>
   )
 }
 
-/** Horário com os dois-pontos centrados: na B612 Mono eles ficam colados no número da esquerda. */
+/** Time with centered colons: in B612 Mono they stick to the digit on the left. */
 export const Digits = ({ children }: { children: string }) => <>{children.split(':').map((part, i) => <Fragment key={i}>{i > 0 && <i className="colon">:</i>}{part}</Fragment>)}</>

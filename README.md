@@ -13,15 +13,15 @@ Sets up the position, checks the connection and shows arrivals, departures and a
 ![IVAO Aurora](https://img.shields.io/badge/works%20with-IVAO%20Aurora-18231F)
 ![Electron](https://img.shields.io/badge/Electron-45-47848f?logo=electron&logoColor=white)
 
-[**Download**](https://github.com/Bernardo-vignatti/atc-helper/releases/latest) · [Leia em português](README.pt-BR.md)
+[**Download**](https://github.com/Bernardo-vignatti/atc-helper/releases/latest)
 
 <p align="center">
-  <img src="docs/controle.png" width="760" alt="Control screen: arrivals with orange strips, departures with blue strips, an emergency highlighted, the selected flight and timers">
+  <img src="docs/control.png" width="760" alt="Control screen: arrivals with orange strips, departures with blue strips, an emergency highlighted, the selected flight and timers">
 </p>
 <p align="center">
-  <img src="docs/preparar.png" width="520" alt="Session setup: position selector, runway drawing with the wind crossing it and the runways in use">
+  <img src="docs/prepare.png" width="520" alt="Session setup: position selector, runway drawing with the wind crossing it and the runways in use">
   &nbsp;
-  <img src="docs/compacto.png" width="172" alt="Compact strip that stays on top, next to Aurora">
+  <img src="docs/compact.png" width="172" alt="Compact strip that stays on top, next to Aurora">
 </p>
 
 </div>
@@ -43,10 +43,11 @@ Opening a position means juggling weather, runways, transition level, ATIS and N
 | ⏱️ **Timers** | Wake turbulence after takeoff, reminders for a flight and free timers. |
 | 📌 **Compact strip** | Stays on top, next to Aurora. |
 | 🔔 **System tray** | Keeps running by the clock and notifies you of what is urgent. |
+| 🌎 **Two languages** | English and Portuguese. Switch at any time, even during a session. |
 | 🎓 **Training mode** | A make-believe Aurora and traffic to try everything offline. |
 | ⬆️ **Updates itself** | Finds new versions on GitHub, downloads in the background and installs on exit. Never during a session. |
 
-It covers more than 14,000 airports. The interface is in Portuguese.
+It covers more than 14,000 airports.
 
 ## How it works
 
@@ -79,20 +80,20 @@ Each source fails on its own: if one goes down, the others keep working.
 
 ## Quick start
 
-1. Download `ATC-Helper-Setup-<version>.exe` from the [latest release](../../releases/latest) and open it. It installs without administrator rights and starts by itself.
+1. Download `ATC-Helper-Setup-<version>.exe` from the [latest release](../../releases/latest) and open it. It installs for your user only, without administrator rights.
    - The installer is not code-signed, so SmartScreen may warn you: click **More info › Run anyway**.
 2. In Aurora, press **F7**, open **Other** and set **3rd Party Software Access** to **YES**. You do this only once.
-3. Click **Começar a controlar** to start, or **Treinar com simulador** to try it without connecting.
+3. Click **Start controlling**, or **Train with the simulator** to try it without connecting.
 
 ## Troubleshooting
 
 | Problem | What to try |
 |---|---|
 | Aurora light stays off | Check step 2 and make sure Aurora is open. |
-| "Aurora fora da posição" | The callsign in Aurora is not the one you prepared. |
+| "Aurora is off position" | The callsign in Aurora is not the one you prepared. |
 | No runway suggested | The wind is calm or variable. Pick one by the local procedure. |
 | Transition level is empty | It is worked out only for Brazil, and needs the transition altitude. Type it in elsewhere. |
-| A flight is missing | Arrivals show up to 60 minutes out. Change it in **Configurações**. |
+| A flight is missing | Arrivals show up to 60 minutes out. Change it in **Settings**. |
 
 ## Development
 
@@ -105,9 +106,10 @@ npm run sim        # fake Aurora on port 1130
 npm test           # rules, Aurora protocol, sources and updates
 npm run test:e2e   # drives the whole app and an update (needs Playwright)
 npm run dist       # installer in dist\
+npm run icons      # icons and installer art (needs Playwright)
 ```
 
-The rules live in `src/shared/` with no interface, the Aurora client and data sources in `src/main/`, the simulator in `src/sim/` and the React interface in `src/renderer/`. Pushing a `v*` tag builds, installs and tests the app on Windows, then publishes the release.
+The rules live in `src/shared/` with no interface, the Aurora client and data sources in `src/main/`, the simulator in `src/sim/` and the React interface in `src/renderer/`. Texts are written in English in the code and translated in `src/shared/pt.ts`; a test points out any that is missing. Pushing a `v*` tag builds, installs and tests the app on Windows, then publishes the release.
 
 ## Known limitations
 

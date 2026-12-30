@@ -1,6 +1,6 @@
 type Fetch = (url: string, init: RequestInit) => Promise<Response>
 let request: Fetch = (url, init) => fetch(url, init)
-/** No app, a rede é a do Electron, que respeita o proxy do Windows. */
+/** The app uses Electron's network stack, which respects the Windows proxy. */
 export const useFetch = (f: Fetch) => { request = f }
 
 export async function get(url: string, timeoutMs = 15_000): Promise<Response> {
@@ -9,7 +9,7 @@ export async function get(url: string, timeoutMs = 15_000): Promise<Response> {
   return res
 }
 
-/** Guarda o resultado por um tempo. Se a fonte cair, devolve o último valor bom. */
+/** Keeps the result for a while. If the source goes down, returns the last good value. */
 export function cached<T>(ttlMs: number, load: (key: string) => Promise<T>) {
   const hits = new Map<string, { at: number; value: T }>()
   const pending = new Map<string, Promise<T>>()

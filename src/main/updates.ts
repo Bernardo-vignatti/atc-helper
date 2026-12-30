@@ -1,7 +1,7 @@
 import type { EventEmitter } from 'node:events'
 import type { AppInfo } from '../shared/types.ts'
 
-/** A parte do electron-updater que o app usa. */
+/** The part of electron-updater the app uses. */
 export interface UpdaterLike extends EventEmitter {
   autoDownload: boolean
   autoInstallOnAppQuit: boolean
@@ -11,16 +11,16 @@ export interface UpdaterLike extends EventEmitter {
 }
 
 interface Options {
-  /** Null fora do app instalado, onde não há o que atualizar. */
+  /** Null outside the installed app, where there is nothing to update. */
   updater: UpdaterLike | null
   automatic: () => boolean
-  /** Durante uma sessão nada é baixado, para não disputar a internet com a voz. */
+  /** Nothing is downloaded during a session, so it does not compete with voice. */
   busy: () => boolean
   changed: () => void
   onReady: (version: string) => void
 }
 
-/** As notas do GitHub chegam em HTML. Vira texto simples, em linhas. */
+/** GitHub sends the notes as HTML. Turns them into plain lines of text. */
 export function plainNotes(notes: unknown): string {
   const html = Array.isArray(notes) ? notes.map((n) => n?.note ?? '').join('\n') : typeof notes === 'string' ? notes : ''
   return html
@@ -30,8 +30,8 @@ export function plainNotes(notes: unknown): string {
 }
 
 /**
- * Versões novas saem na página de releases do GitHub. O app confere ao abrir e a cada seis horas,
- * baixa em segundo plano, confere o SHA-512 e instala ao fechar ou quando a pessoa clicar.
+ * New versions come from the GitHub releases page. The app checks when it opens and every six hours,
+ * downloads in the background, verifies the SHA-512 and installs on exit or on a click.
  */
 export function createUpdates({ updater, automatic, busy, changed, onReady }: Options) {
   const state: AppInfo['update'] = { phase: updater ? 'idle' : 'unsupported', version: '', progress: 0, notes: '' }
@@ -56,7 +56,7 @@ export function createUpdates({ updater, automatic, busy, changed, onReady }: Op
     set({ phase: 'checking' })
     await updater.checkForUpdates().catch(() => set({ phase: 'error' }))
   }
-  /** Chamado de tempos em tempos: baixa assim que a sessão terminar. */
+  /** Called from time to time: downloads as soon as the session ends. */
   async function tick() { if (state.phase === 'available' && automatic() && !busy()) await download() }
 
   return {

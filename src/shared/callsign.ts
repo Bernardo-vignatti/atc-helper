@@ -2,7 +2,7 @@ import type { Position } from './types.ts'
 
 export const POSITIONS: Position[] = ['DEL', 'GND', 'TWR', 'APP', 'DEP', 'CTR', 'FSS']
 export const POSITION_NAMES: Record<Position, string> = {
-  DEL: 'Autorização', GND: 'Solo', TWR: 'Torre', APP: 'Aproximação', DEP: 'Saída', CTR: 'Centro', FSS: 'Informação de voo',
+  DEL: 'Delivery', GND: 'Ground', TWR: 'Tower', APP: 'Approach', DEP: 'Departure', CTR: 'Center', FSS: 'Flight information',
 }
 
 export function parseCallsign(callsign: string): { prefix: string; middle: string; position: Position } | null {
@@ -13,7 +13,7 @@ export function parseCallsign(callsign: string): { prefix: string; middle: strin
 export const buildCallsign = (prefix: string, middle: string, position: Position) =>
   [prefix, middle, position].filter(Boolean).join('_').toUpperCase()
 
-/** No Aurora só há um ATIS por aeródromo, e ele pertence à posição mais alta desta lista. */
+/** Aurora has one ATIS per airport, and it belongs to the highest position in this list. */
 const ATIS_ORDER: Position[] = ['TWR', 'APP', 'GND', 'DEL']
 
 export function atisOwner(icao: string, mine: string, online: string[]): string | null {

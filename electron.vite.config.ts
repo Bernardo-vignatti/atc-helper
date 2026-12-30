@@ -4,7 +4,7 @@ import { defineConfig } from 'electron-vite'
 
 export default defineConfig({
   main: { build: { rollupOptions: { input: { index: resolve('src/main/index.ts') } } } },
-  // O preload roda em sandbox, que só aceita CommonJS.
+  // The preload runs in a sandbox, which only takes CommonJS.
   preload: {
     build: { rollupOptions: { input: { index: resolve('src/preload/index.ts') }, output: { format: 'cjs', entryFileNames: '[name].cjs' } } },
   },

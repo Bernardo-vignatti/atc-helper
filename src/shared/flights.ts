@@ -1,7 +1,7 @@
 import { distanceNm } from './geo.ts'
 import type { Airport, Assigned, Flight, FlightKind, Phase } from './types.ts'
 
-/** Só os campos do whazzup que o app usa. */
+/** Only the whazzup fields the app uses. */
 export interface RawPilot {
   callsign: string
   lastTrack?: {
@@ -31,8 +31,8 @@ function phaseOf(kind: FlightKind, gs: number, onGround: boolean, distance: numb
 }
 
 /**
- * Transforma um piloto da rede em voo de interesse para os aeródromos da sessão.
- * Devolve null quando o voo não interessa (longe demais, já estacionado, outro aeródromo).
+ * Turns a pilot on the network into a flight that matters to the airports of the session.
+ * Null when it does not (too far, already parked, another airport).
  */
 export function toFlight(p: RawPilot, airports: Airport[], detail: AuroraDetail | undefined, inRange: Set<string>, horizonMin: number): Flight | null {
   const t = p.lastTrack
@@ -47,11 +47,11 @@ export function toFlight(p: RawPilot, airports: Airport[], detail: AuroraDetail 
   let airport: Airport | null = null
   const from = airports.find((a) => a.icao === dep)
   const to = airports.find((a) => a.icao === arr)
-  // Voo local (mesmo aeródromo) no solo conta como saída; no ar, como chegada.
+  // A local flight (same airport) counts as a departure on the ground and as an arrival in the air.
   if (from && t.onGround && at(from) <= NEAR_NM) [kind, airport] = ['dep', from]
   else if (to) [kind, airport] = ['arr', to]
   else if (from && !t.onGround && at(from) <= DEPARTURE_RANGE_NM) [kind, airport] = ['dep', from]
-  else if (!f) {
+  else if (!dep && !arr) {
     const near = airports.find((a) => at(a) <= NEAR_NM)
     if (near && t.onGround) [kind, airport] = ['dep', near]
   }
@@ -61,7 +61,7 @@ export function toFlight(p: RawPilot, airports: Airport[], detail: AuroraDetail 
   let etaMin: number | null = null
   if (kind === 'arr' && distance !== null) {
     if (t.onGround) {
-      // Ainda na origem, ou já estacionado no destino.
+      // Still at the origin, or already parked at the destination.
       if (distance > NEAR_NM || gs < 3) return null
       etaMin = 0
     } else {
@@ -91,5 +91,5 @@ export const sortDepartures = (a: Flight, b: Flight) =>
   DEP_ORDER[a.phase] - DEP_ORDER[b.phase] || (a.eobt ?? 1e9) - (b.eobt ?? 1e9) || a.callsign.localeCompare(b.callsign)
 
 export const PHASE_NAMES: Record<Phase, string> = {
-  parked: 'Parado', taxi: 'Táxi', rolling: 'Na pista', climb: 'Subindo', enroute: 'Em rota', approach: 'Aproximando', final: 'Final', landed: 'Pousou',
+  parked: 'Parked', taxi: 'Taxi', rolling: 'Rolling', climb: 'Climb', enroute: 'En route', approach: 'Approaching', final: 'Final', landed: 'Landed',
 }

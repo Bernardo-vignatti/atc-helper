@@ -4,11 +4,11 @@ import { cached, get } from './http.ts'
 
 const FIVE_MIN = 5 * 60_000
 
-/** NOAA: observação real, sem chave. */
+/** NOAA: real observations, no key. */
 const awc = cached(FIVE_MIN, async (icao) => (await get(`https://aviationweather.gov/api/data/metar?ids=${icao}&format=raw`)).text())
 const awcTaf = cached(6 * FIVE_MIN, async (icao) => (await get(`https://aviationweather.gov/api/data/taf?ids=${icao}&format=raw`)).text())
 
-/** IVAO: é o METAR que os pilotos da rede recebem. A lista pública traz todos os aeródromos. */
+/** IVAO: the METAR pilots on the network receive. The public list has every airport. */
 const ivaoAll = cached(FIVE_MIN, async () =>
   new Map(((await (await get('https://api.ivao.aero/v2/airports/all/metar')).json()) as { airportIcao: string; metar: string }[]).map((m) => [m.airportIcao, m.metar])))
 const ivaoTafAll = cached(6 * FIVE_MIN, async () =>
@@ -16,7 +16,7 @@ const ivaoTafAll = cached(6 * FIVE_MIN, async () =>
 
 const quiet = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null)
 
-/** Consulta as fontes em paralelo e fica com a observação mais recente. */
+/** Asks every source at once and keeps the newest observation. */
 export async function loadMetar(icao: string, fromAurora: string | null): Promise<Metar | null> {
   const [real, network] = await Promise.all([quiet(awc(icao)), quiet(ivaoAll('all'))])
   const now = Date.now()

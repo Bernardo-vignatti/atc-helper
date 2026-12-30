@@ -23,22 +23,22 @@ async function open(port: number, o = {}) {
   return c
 }
 
-describe('protocolo', () => {
-  it('casa a resposta certa', () => {
+describe('protocol', () => {
+  it('matches the right answer', () => {
     expect(matchReply('CONN', undefined, '#CTRL;SBGR_TWR')).toEqual({ ok: true, fields: ['SBGR_TWR'] })
     expect(matchReply('TRPOS', 'AAA', '#TRPOS;BBB;1')).toBeNull()
     expect(matchReply('TR', undefined, '@ERR;x')).toEqual({ ok: false, error: 'x' })
-    expect(matchReply('TR', undefined, '$FP;atrasado')).toBeNull()
+    expect(matchReply('TR', undefined, '$FP;late')).toBeNull()
   })
-  it('traduz os valores especiais da etiqueta', () => {
+  it('translates the special label values', () => {
     const f = Array(21).fill('')
     Object.assign(f, { 6: '2000', 7: '4402', 9: '-1', 10: '-80', 11: 'SBGR_TWR', 16: 'B07', 20: '-' })
     expect(parsePosition(f)).toMatchObject({ squawkSet: '2000', squawk: '4402', altitude: 'APP', speed: 'M.80', assumedBy: 'SBGR_TWR', gate: 'B07' })
   })
 })
 
-describe('cliente', () => {
-  it('conversa com o simulador', async () => {
+describe('client', () => {
+  it('talks to the simulator', async () => {
     const world = new World(gru)
     world.connect('SBGR_TWR', { arr: ['10R'], dep: ['10L'], tl: 'FL095', ta: '8000' })
     const s = await serveWorld(world)
@@ -47,16 +47,16 @@ describe('cliente', () => {
     expect(await c.request('CONN')).toEqual(['SBGR_TWR'])
     expect((await c.request('TR')).length).toBe(11)
     expect(parsePosition((await c.request('TRPOS', 'AAL995')).slice(1))).toMatchObject({ squawk: '4402', squawkSet: '2000' })
-    await expect(c.request('TRPOS', 'NADA')).rejects.toThrow('not found')
+    await expect(c.request('TRPOS', 'NONE')).rejects.toThrow('not found')
   })
-  it('nunca envia comando que altera o voo', async () => {
+  it('never sends a command that changes a flight', async () => {
     const s = await serveWorld(new World(gru))
     cleanup.push(s.close)
     const c = await open(s.port)
-    for (const cmd of ['TRAS', 'TRTR', 'TRRE', 'LBALT', 'LBSQK', 'MSGFR', 'MSGPM']) await expect(c.request(cmd, 'GLO1432')).rejects.toThrow('não é permitido')
-    await expect(c.request('TRPOS', 'A;B\r\n#TRAS')).rejects.toThrow('inválido')
+    for (const cmd of ['TRAS', 'TRTR', 'TRRE', 'LBALT', 'LBSQK', 'MSGFR', 'MSGPM']) await expect(c.request(cmd, 'GLO1432')).rejects.toThrow('is not allowed')
+    await expect(c.request('TRPOS', 'A;B\r\n#TRAS')).rejects.toThrow('Invalid')
   })
-  it('respeita o intervalo mínimo mesmo com muitos pedidos', async () => {
+  it('keeps the minimum gap even with many requests', async () => {
     const at: number[] = []
     const server = createServer((s) => s.on('data', () => { at.push(Date.now()); s.write('#TR;A\r\n') }))
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
@@ -65,19 +65,19 @@ describe('cliente', () => {
     await Promise.all(Array.from({ length: 5 }, () => c.request('TR')))
     for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1]).toBeGreaterThanOrEqual(55)
   })
-  it('sobrevive a silêncio, resposta partida e queda', async () => {
+  it('survives silence, a split answer and a dropped link', async () => {
     let mode = 'mute'
     const sockets: import('node:net').Socket[] = []
     const server = createServer((s) => { sockets.push(s); s.on('error', () => {}); s.on('data', () => { if (mode === 'split') { s.write('#TR;AB'); setTimeout(() => s.write('C;DEF\r\n'), 20) } }) })
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     cleanup.push(() => server.close())
     const c = await open((server.address() as AddressInfo).port)
-    await expect(c.request('TR')).rejects.toThrow('não respondeu')
+    await expect(c.request('TR')).rejects.toThrow('did not answer')
     mode = 'split'
     expect(await c.request('TR')).toEqual(['ABC', 'DEF'])
     mode = 'mute'
     const back = link(c, false).then(() => link(c))
-    const lost = expect(c.request('TR')).rejects.toThrow('desconectado')
+    const lost = expect(c.request('TR')).rejects.toThrow('disconnected')
     setTimeout(() => sockets[0].destroy(), 30)
     await lost
     await back
@@ -85,9 +85,9 @@ describe('cliente', () => {
   })
 })
 
-describe('fontes', () => {
-  it('recusa um feed quebrado', () => expect(() => normalizeFeed({ error: 1 })).toThrow('inesperada'))
-  it('lê o NOTAM do AISWEB', () => {
+describe('sources', () => {
+  it('rejects a broken feed', () => expect(() => normalizeFeed({ error: 1 })).toThrow('Unexpected'))
+  it('reads AISWEB NOTAMs', () => {
     expect(parseAisweb('<notam><item id="1"><n>F0001/26</n><b>2612300000</b><c>PERM</c><e><![CDATA[RWY 10R/28L FECHADA]]></e></item></notam>')).toEqual([{ id: 'F0001/26', text: 'RWY 10R/28L FECHADA', from: '2612300000', to: 'PERM', source: 'DECEA' }])
   })
 })

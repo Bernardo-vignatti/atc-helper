@@ -2,9 +2,9 @@ import type { Runway, Wind } from './types.ts'
 
 const rad = Math.PI / 180
 
-export interface Components { head: number; cross: number; side: 'E' | 'D' | '' }
+export interface Components { head: number; cross: number; side: 'L' | 'R' | '' }
 
-/** Componentes na cabeceira. Vento do METAR e rumo da pista são verdadeiros. `head` negativo é vento de cauda. */
+/** Wind components on a runway. METAR wind and runway heading are both true. A negative `head` is tailwind. */
 export function windComponents(heading: number, wind: Wind | null, useGust = true): Components | null {
   if (!wind) return null
   const speed = useGust ? (wind.gust ?? wind.speed) : wind.speed
@@ -12,13 +12,13 @@ export function windComponents(heading: number, wind: Wind | null, useGust = tru
   if (wind.dir === null) return null
   const angle = (wind.dir - heading) * rad
   const cross = Math.round(speed * Math.sin(angle))
-  return { head: Math.round(speed * Math.cos(angle)) + 0, cross: Math.abs(cross), side: cross === 0 ? '' : cross > 0 ? 'D' : 'E' }
+  return { head: Math.round(speed * Math.cos(angle)) + 0, cross: Math.abs(cross), side: cross === 0 ? '' : cross > 0 ? 'R' : 'L' }
 }
 
-/** Cabeceiras com mais vento de proa. Paralelas saem juntas. Vazio quando o vento não decide. */
+/** Runways with the most headwind. Parallels come together. Empty when the wind does not settle it. */
 export function suggestRunways(runways: Runway[], wind: Wind | null): string[] {
   if (!wind || wind.dir === null || wind.speed < 3) return []
-  // Pistas curtas demais em relação à maior não entram na sugestão.
+  // Runways much shorter than the longest one are left out.
   const longest = Math.max(0, ...runways.map((r) => r.lengthFt))
   const usable = runways.filter((r) => r.lengthFt >= longest * 0.6)
   const scored = usable.map((r) => ({ r, head: windComponents(r.heading, wind)!.head })).sort((a, b) => b.head - a.head)
