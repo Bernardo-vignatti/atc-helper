@@ -73,7 +73,14 @@ jobs:
           name: instalador
           path: dist
       - run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "ATC-Helper $GITHUB_REF_NAME" --notes-file "docs/versoes/$GITHUB_REF_NAME.md"
+          # A tag pode vir do git ou de uma release criada pela página do GitHub.
+          titulo="ATC-Helper ${GITHUB_REF_NAME#v}"
+          notas="docs/versoes/$GITHUB_REF_NAME.md"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$titulo" --notes-file "$notas"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$titulo" --notes-file "$notas"
+          fi
           gh release upload "$GITHUB_REF_NAME" dist/*.exe dist/*.blockmap dist/latest.yml --clobber
         env:
           GH_TOKEN: ${{ github.token }}
