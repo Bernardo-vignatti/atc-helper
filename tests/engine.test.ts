@@ -10,8 +10,8 @@ import { useFetch } from '../src/main/sources/http.ts'
 import { Store } from '../src/main/store.ts'
 import type { Plan } from '../src/shared/types.ts'
 
+vi.setConfig({ testTimeout: 30_000 })
 const db = new Airports('resources/airports.json')
-const realWait = globalThis.setTimeout
 const vault = { encrypt: () => null, decrypt: () => null }
 const cleanup: (() => void)[] = []
 let dir: string
@@ -29,11 +29,12 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-/** Moves the clock quickly, leaving a moment for the real sockets. */
+/** Moves the clock quickly, leaving a real millisecond for the sockets. A timer would take 15 ms on Windows. */
 async function pass(ms: number) {
   for (let i = 0; i < ms; i += 50) {
     await vi.advanceTimersByTimeAsync(50)
-    await new Promise((r) => realWait(r, 1))
+    const start = performance.now()
+    do await new Promise((r) => setImmediate(r)); while (performance.now() - start < 1)
   }
 }
 function open(port = 1) {
@@ -116,7 +117,7 @@ describe('training', () => {
     const { lastSummary } = JSON.parse(readFileSync(file, 'utf8'))
     expect(lastSummary).toMatchObject({ callsign: 'SBGR_TWR', demo: true })
     expect(lastSummary.takeoffs).toBeGreaterThanOrEqual(2)
-  }, 20_000)
+  })
 })
 
 describe('alerts on screen', () => {
@@ -145,7 +146,7 @@ describe('alerts on screen', () => {
     ;(world as unknown as { t: number }).t = 0
     await pass(5_000)
     expect(seen()!.since).toBeGreaterThan(first)
-  }, 20_000)
+  })
 })
 
 describe('Aurora', () => {
