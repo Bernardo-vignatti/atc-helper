@@ -3,6 +3,9 @@ import type { ViewState } from '../../shared/types.ts'
 
 export const call = (action: string, ...args: unknown[]) => window.atc.call(action, ...args)
 
+/** On position for real: nothing may close or update the app by surprise. */
+export const onPosition = (s: ViewState) => !s.demo && (s.stage === 'verify' || s.stage === 'control')
+
 export function useAppState(): ViewState | null {
   const [s, set] = useState<ViewState | null>(null)
   useEffect(() => { void window.atc.state().then(set); return window.atc.onState(set) }, [])
@@ -44,7 +47,7 @@ export function useSounds(s: ViewState | null) {
   useEffect(() => {
     if (!s || s.stage !== 'control') { heard.current.clear(); return }
     let play: 'soft' | 'urgent' | null = null
-    for (const a of s.alerts) if (a.severity !== 'info' && !heard.current.has(a.id)) { heard.current.add(a.id); play = a.severity === 'critical' ? 'urgent' : play ?? 'soft' }
+    for (const a of s.alerts) if (a.severity !== 'info' && !heard.current.has(a.id + a.since)) { heard.current.add(a.id + a.since); play = a.severity === 'critical' ? 'urgent' : play ?? 'soft' }
     for (const t of s.timers) if (t.endsAt <= s.now && !heard.current.has(t.id)) { heard.current.add(t.id); play ??= 'soft' }
     if (play && s.settings.sound) chime(play)
   }, [s])

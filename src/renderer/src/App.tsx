@@ -2,13 +2,14 @@ import { Download, House, Loader, Power, Radar, Settings2, TowerControl } from '
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import logo from '../../../resources/logo.svg'
-import { call, useAppState, useSounds } from './lib.ts'
+import { call, onPosition, useAppState, useSounds } from './lib.ts'
 import { Control } from './pages/Control.tsx'
 import { Dashboard } from './pages/Dashboard.tsx'
 import { Onboarding } from './pages/Onboarding.tsx'
 import { Session } from './pages/Session.tsx'
 import { SettingsPage } from './pages/Settings.tsx'
 import { Summary } from './pages/Summary.tsx'
+import { Ask } from './ui.tsx'
 import { setLanguage, t } from '../../shared/i18n.ts'
 
 type Tab = 'home' | 'session' | 'settings'
@@ -16,6 +17,7 @@ type Tab = 'home' | 'session' | 'settings'
 export function App() {
   const s = useAppState()
   const [tab, setTab] = useState<Tab>('home')
+  const [quitting, setQuitting] = useState(false)
   useSounds(s)
   const stage = s?.stage
   const theme = s?.settings.theme
@@ -54,8 +56,8 @@ export function App() {
         </nav>
         <footer>
           {update.phase === 'downloading' && <span className="tag"><Loader size={14} className="spin" /><span>{t('Downloading {version}, {progress}%', { version: update.version, progress: update.progress })}</span></span>}
-          {update.phase === 'ready' && !(s.stage === 'control' && !s.demo) && <button className="btn accent" title={t('Update to {version}', { version: update.version })} onClick={() => void call('installUpdate')}><Download size={16} /><span>{t('Update to {version}', { version: update.version })}</span></button>}
-          <button className="btn quiet" aria-label={t('Quit ATC-Helper')} title={t('Close it for good. The X only hides it in the tray')} onClick={() => void call('quit')}><Power size={16} /><span>{t('Quit')}</span></button>
+          {update.phase === 'ready' && !onPosition(s) && <button className="btn accent" title={t('Update to {version}', { version: update.version })} onClick={() => void call('installUpdate')}><Download size={16} /><span>{t('Update to {version}', { version: update.version })}</span></button>}
+          <button className="btn quiet" aria-label={t('Quit ATC-Helper')} title={t('Close it for good. The X only hides it in the tray')} onClick={() => (onPosition(s) ? setQuitting(true) : void call('quit'))}><Power size={16} /><span>{t('Quit')}</span></button>
         </footer>
       </motion.aside>
       <main ref={main} className={slim ? 'wide' : ''}>
@@ -67,7 +69,12 @@ export function App() {
                   : <Session key="session" s={s} />}
         </AnimatePresence>
       </main>
-      <AnimatePresence>{!s.settings.onboarded && <Onboarding s={s} />}</AnimatePresence>
+      <AnimatePresence>
+        {!s.settings.onboarded && <Onboarding key="first" s={s} />}
+        {quitting && <Ask key="quit" title={t('Quit during the session?')} stay={t('Keep controlling')} action={t('Quit')} onStay={() => setQuitting(false)} onAction={() => void call('quit')}>
+          <p>{t('The app stops following the traffic, and notes and timers are lost. To only hide the window, use the X.')}</p>
+        </Ask>}
+      </AnimatePresence>
     </>
   )
 }

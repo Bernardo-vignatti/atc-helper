@@ -1,4 +1,4 @@
-import { sameRunways } from './atis.ts'
+import { cleanLevel, sameRunways } from './atis.ts'
 import { atisOwner } from './callsign.ts'
 import type { AtisInfo, Check, Link, OnlineAtc, Plan } from './types.ts'
 import { t } from './i18n.ts'
@@ -44,8 +44,8 @@ export function computeChecks(i: CheckInput): Check[] {
     const wrong = [
       !sameRunways(i.atis.arr, plan.arr) && differs(t('landing'), i.atis.arr.join(' '), plan.arr.join(' ')),
       !sameRunways(i.atis.dep, plan.dep) && differs(t('takeoff'), i.atis.dep.join(' '), plan.dep.join(' ')),
-      plan.tl && i.atis.tl !== plan.tl && differs('TL', i.atis.tl, plan.tl),
-      plan.ta && i.atis.ta !== plan.ta && differs('TA', i.atis.ta, plan.ta),
+      plan.tl && i.atis.tl !== cleanLevel(plan.tl) && differs('TL', i.atis.tl, plan.tl),
+      plan.ta && Number(i.atis.ta) !== Number(plan.ta) && differs('TA', i.atis.ta, plan.ta),
     ].filter(Boolean)
     checks.push(wrong.length
       ? { id: 'atis', label: t('ATIS published'), state: 'problem', detail: t('Different from the plan: {list}', { list: wrong.join('; ') }) }

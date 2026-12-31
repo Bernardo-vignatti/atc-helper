@@ -52,6 +52,14 @@ try {
   await p.getByText('suggested by the wind').waitFor()
   await p.getByLabel('Altitude (TA), in feet').fill('8000')
   await p.waitForFunction(() => [...document.querySelectorAll('input')].some((i) => i.value === 'FL085'))
+  // A look at another tab must not lose what was filled in.
+  await p.getByRole('radio', { name: /^GND/ }).click()
+  await p.getByLabel('Settings').click()
+  await p.getByText('Warn about tailwind above').waitFor()
+  await p.getByLabel('Session').click()
+  await p.getByText('SBGR_GND').first().waitFor()
+  assert.equal(await p.getByLabel('Level (TL)').inputValue(), 'FL085')
+  await p.getByRole('radio', { name: /^TWR/ }).click()
   await shot('04-prepare')
   await button('Build the ATIS').click()
 
@@ -106,6 +114,21 @@ try {
   await button('Expand').click()
   await button('End').waitFor()
   assert.equal((await size())[0], before)
+  // The same with the window maximized, which is how many people use it.
+  const maximized = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].maximize())
+  await p.waitForTimeout(400)
+  if (await maximized()) {
+    await button('Compact').click()
+    await button('Expand').waitFor()
+    await p.waitForTimeout(400)
+    assert.deepEqual([(await size())[0], await maximized()], [400, false])
+    await button('Expand').click()
+    await button('End').waitFor()
+    await p.waitForTimeout(400)
+    assert.equal(await maximized(), true)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].unmaximize())
+  } else assert.notEqual(process.platform, 'win32', 'the window did not maximize')
 
   await p.getByLabel('Settings').click()
   await p.getByText('Warn about tailwind above').waitFor()

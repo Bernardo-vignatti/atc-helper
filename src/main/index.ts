@@ -13,7 +13,9 @@ import { t } from '../shared/i18n.ts'
 
 const NAME = 'ATC-Helper'
 const LINK_HOSTS = new Set(['webeye.ivao.aero', 'wiki.ivao.aero', 'wiki.br.ivao.aero', 'vectoratc.vercel.app', 'aisweb.decea.mil.br', 'github.com'])
-const COMPACT = { width: 400, height: 760 }
+const COMPACT = { width: 400, height: 760, min: [380, 480] }
+/** Below this, the full screens do not fit. */
+const FULL_MIN = [780, 480]
 const COLORS = { night: { color: '#121b18', symbolColor: '#98aba2' }, day: { color: '#a9c5b9', symbolColor: '#17231f' } }
 
 app.setName(NAME)
@@ -36,7 +38,7 @@ function main() {
   const store = new Store(join(data, 'atc-helper.json'), {
     encrypt: (s) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null),
     decrypt: (s) => { try { return safeStorage.decryptString(Buffer.from(s, 'base64')) } catch { return null } },
-  }, { language: app.getLocale().startsWith('pt') ? 'pt' : 'en' })
+  }, { language: app.getLocale().startsWith('pt') ? 'pt' : 'en' }, note)
   const engine = new Engine(store, new Airports(join(resources, 'airports.json')))
   // Without this, Chromium downloads a dictionary the app does not use.
   session.defaultSession.setSpellCheckerLanguages([])
@@ -65,7 +67,7 @@ function main() {
       return
     }
     win = new BrowserWindow({
-      width: 1240, height: 800, minWidth: 380, minHeight: 480, show: false, title: NAME,
+      width: 1240, height: 800, minWidth: FULL_MIN[0], minHeight: FULL_MIN[1], show: false, title: NAME,
       backgroundColor: colors().color, icon: join(resources, 'icon.png'), autoHideMenuBar: true,
       titleBarStyle: 'hidden', titleBarOverlay: { ...colors(), height: 34 },
       webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
@@ -94,16 +96,24 @@ function main() {
     else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
   }
 
-  let full: Electron.Rectangle | null = null
+  /** The window before the strip, to put it back the way it was. */
+  let full: { bounds: Electron.Rectangle; maximized: boolean } | null = null
   function setCompact(on: boolean) {
     if (!win) return
     if (on && !full) {
-      full = win.getBounds()
-      const area = screen.getDisplayMatching(full).workArea
+      full = { bounds: win.getNormalBounds(), maximized: win.isMaximized() }
+      const area = screen.getDisplayMatching(win.getBounds()).workArea
+      // A maximized window ignores its size.
+      if (win.isMaximized()) win.unmaximize()
+      win.setMinimumSize(COMPACT.min[0], COMPACT.min[1])
       win.setBounds({ x: area.x + area.width - COMPACT.width, y: area.y, width: COMPACT.width, height: Math.min(area.height, COMPACT.height) })
     } else if (!on && full) {
-      win.setBounds(full)
+      const { bounds, maximized } = full
       full = null
+      if (win.isMaximized()) win.unmaximize()
+      win.setBounds(bounds)
+      win.setMinimumSize(FULL_MIN[0], FULL_MIN[1])
+      if (maximized) win.maximize()
     }
     win.setAlwaysOnTop(on, 'floating')
   }
@@ -142,7 +152,7 @@ function main() {
   const told = new Set<string>()
   function announce(s: AppState) {
     if (s.stage !== 'control') { told.clear(); return }
-    for (const a of s.alerts) if (a.severity === 'critical' && !told.has(a.id)) { told.add(a.id); if (!win?.isFocused()) notify(a.title, a.action) }
+    for (const a of s.alerts) if (a.severity === 'critical' && !told.has(a.id + a.since)) { told.add(a.id + a.since); if (!win?.isFocused()) notify(a.title, a.action) }
     for (const x of s.timers) if (x.endsAt <= s.now && !told.has(x.id)) { told.add(x.id); if (!win?.isFocused()) notify(t('Time is up'), x.label) }
   }
 
@@ -173,6 +183,8 @@ function main() {
     const result = await (engine as unknown as Record<string, (...a: unknown[]) => unknown>)[action](...args)
     if (action === 'updateSettings') {
       applyStartup()
+      void updates.tick()
+      win?.setBackgroundColor(colors().color)
       if (process.platform === 'win32') win?.setTitleBarOverlay(colors())
     }
     return result

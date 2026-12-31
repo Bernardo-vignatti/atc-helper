@@ -1,7 +1,7 @@
 import { ArrowRight, CloudSun, Download, ExternalLink, Globe, GraduationCap, Play, Radar, UserRound } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { LinkState, ViewState } from '../../../shared/types.ts'
-import { call, duration, utc } from '../lib.ts'
+import { call, duration, onPosition, utc } from '../lib.ts'
 import { Card, Digits, Light, Page } from '../ui.tsx'
 import { t } from '../../../shared/i18n.ts'
 
@@ -74,7 +74,7 @@ function UpdateBanner({ s }: { s: ViewState }) {
         <span className="row">
           <a className="link" href={RELEASES} target="_blank" rel="noreferrer">{t('Release page')}<ExternalLink size={13} /></a>
           {phase === 'available' && <button className="btn" onClick={() => void call('downloadUpdate')}><Download size={16} />{t('Download')}</button>}
-          {phase === 'ready' && <button className="btn accent" onClick={() => void call('installUpdate')}><Download size={16} />{t('Update now')}</button>}
+          {phase === 'ready' && !onPosition(s) && <button className="btn accent" onClick={() => void call('installUpdate')}><Download size={16} />{t('Update now')}</button>}
         </span>
       </div>
       {phase === 'downloading' && <i className="progress"><motion.i animate={{ width: `${progress}%` }} /></i>}

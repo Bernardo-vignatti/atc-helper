@@ -4,7 +4,7 @@ import { parseAtis, parseAuroraAtis } from '../shared/atis.ts'
 import { atisOwner, parseCallsign } from '../shared/callsign.ts'
 import { computeChecks } from '../shared/checks.ts'
 import { sortArrivals, sortDepartures, toFlight, type AuroraDetail, type RawPilot } from '../shared/flights.ts'
-import type { AppState, AtisInfo, Flight, Link, Metar, OnlineAtc, Plan, Settings, Stage } from '../shared/types.ts'
+import type { Alert, AppState, AtisInfo, Flight, Link, LiveAlert, Metar, OnlineAtc, Plan, Settings, Stage } from '../shared/types.ts'
 import { serveWorld } from '../sim/server.ts'
 import { World } from '../sim/world.ts'
 import type { Airports } from './airports.ts'
@@ -21,13 +21,17 @@ import { setLanguage, t } from '../shared/i18n.ts'
 const SIM_SPEED = Math.min(20, Math.max(1, Number(process.env.ATC_HELPER_SIM_SPEED) || 1))
 const STALE_FEED_MS = 90_000
 const STALE_DETAIL_MS = 60_000
+/** One lost answer happens. This many in a row means Aurora froze with the port open. */
+const FROZEN = 3
+/** An alert gone for this long is over. If it comes back, it is news again, even if it had been dismissed. */
+const ALERT_OVER_MS = 120_000
 
 interface Poll { name: string; every: number; last: number; run: () => Promise<void> }
 
 const freshSession = () => ({
   plan: null as Plan | null,
   startedAt: null as number | null,
-  dismissed: new Set<string>(),
+  alerts: new Map<string, { since: number; seen: number; dismissed: boolean }>(),
   handled: new Set<string>(),
   ground: new Map<string, boolean>(),
   landings: 0, takeoffs: 0,
@@ -52,6 +56,7 @@ export class Engine extends EventEmitter {
   private inRange = new Set<string>()
   private details = new Map<string, AuroraDetail>()
   private selected = ''
+  private auroraSelected = ''
   private detailCursor = 0
 
   private pilots: RawPilot[] = []
@@ -60,6 +65,10 @@ export class Engine extends EventEmitter {
   private feedError = ''
 
   private demo: { world: World; close: () => void; timer: NodeJS.Timeout } | null = null
+  /** On from the click to the end of training, even while the simulator is still opening. */
+  private training = false
+  private demoTurn = 0
+  private demoSteps: NodeJS.Timeout[] = []
   private polls: Poll[] = []
   private loops: NodeJS.Timeout[] = []
   private pushTimer: NodeJS.Timeout | null = null
@@ -79,6 +88,8 @@ export class Engine extends EventEmitter {
   }
 
   stop() {
+    // Quitting in the middle of a session also counts as its end.
+    if (this.stage === 'control') this.saveSummary()
     this.loops.forEach(clearInterval)
     this.loops = []
     if (this.pushTimer) clearTimeout(this.pushTimer)
@@ -96,7 +107,7 @@ export class Engine extends EventEmitter {
     this.auroraAtis = null
     this.inRange.clear()
     this.details.clear()
-    this.selected = ''
+    this.selected = this.auroraSelected = ''
     const client = new AuroraClient({ host, port })
     this.aurora = client
     const generation = ++this.generation
@@ -116,7 +127,7 @@ export class Engine extends EventEmitter {
       ask('CONN', 5_000, (f) => { this.auroraCallsign = parseCallsign(f[0] ?? '') ? f[0].trim().toUpperCase() : '' }, () => { this.auroraCallsign = '' }),
       ask('ATIS', 10_000, (f) => { this.auroraAtis = parseAuroraAtis(f) }, () => { this.auroraAtis = null }),
       ask('TR', 5_000, (f) => { this.inRange = new Set(f.map((x) => x.trim()).filter(Boolean)) }),
-      ask('SELTFC', 1_000, (f) => { this.selected = (f[0] ?? '').trim() }, () => { this.selected = '' }),
+      ask('SELTFC', 1_000, (f) => this.follow((f[0] ?? '').trim()), () => this.follow('')),
       { name: 'TRPOS', every: 500, last: 0, run: () => this.nextDetail(client) },
     ]
     const loop = async () => {
@@ -134,6 +145,12 @@ export class Engine extends EventEmitter {
     }
     client.start()
     void loop()
+  }
+
+  /** Only a new click in Aurora moves the selection. The old answer must not undo a click made here. */
+  private follow(callsign: string) {
+    if (callsign === this.auroraSelected) return
+    this.auroraSelected = this.selected = callsign
   }
 
   /** Asks for one label at a time: the selected flight comes back often, the others take turns. */
@@ -156,12 +173,12 @@ export class Engine extends EventEmitter {
   // ---------- Network and weather ----------
 
   private async refreshNetwork() {
-    if (this.demo) return
+    if (this.training) return
     const every = this.stage === 'home' || this.stage === 'summary' ? 60_000 : 20_000
     if (Date.now() - this.feedAt < every && this.feedAt) return
     try {
       const feed = await fetchNetwork()
-      if (!this.demo) this.applyFeed(feed)
+      if (!this.training) this.applyFeed(feed)
     } catch (e) {
       this.feedError = e instanceof Error ? e.message : String(e)
     }
@@ -177,8 +194,8 @@ export class Engine extends EventEmitter {
     // Counts landings and takeoffs by the change between ground and air.
     for (const f of this.flights()) {
       const before = this.s.ground.get(f.callsign)
-      if (before === true && !f.onGround && f.kind === 'dep') this.s.takeoffs++
-      if (before === false && f.onGround && f.kind === 'arr') this.s.landings++
+      if (before === true && !f.onGround) this.s.takeoffs++
+      if (before === false && f.onGround) this.s.landings++
       this.s.ground.set(f.callsign, f.onGround)
     }
   }
@@ -186,7 +203,8 @@ export class Engine extends EventEmitter {
   private async refreshWeather() {
     const icao = this.s.plan?.airports[0]
     if (!icao) return
-    if (this.demo) {
+    if (this.training) {
+      if (!this.demo) return
       this.s.metar = parseMetar(this.demo.world.metar(), t('Simulator'), Date.now())
       this.s.notams = [{ id: t('TRAINING 1'), text: t('Fictional traffic. Nothing you see here is on the network.'), from: null, to: null, source: 'IVAO' }]
       return this.changed()
@@ -221,7 +239,7 @@ export class Engine extends EventEmitter {
     const a = this.aurora
     const aurora: Link = !a?.connected
       ? { state: 'off', detail: t('Open Aurora and turn on Settings > Other > 3rd Party Software Access') }
-      : this.auroraReplies ? { state: 'ok', detail: this.auroraCallsign ? t('Connected as {callsign}', { callsign: this.auroraCallsign }) : t('Open, not on the network yet') }
+      : this.auroraReplies && a.silent < FROZEN ? { state: 'ok', detail: this.auroraCallsign ? t('Connected as {callsign}', { callsign: this.auroraCallsign }) : t('Open, not on the network yet') }
         : { state: 'waiting', detail: t('Port open, waiting for Aurora to answer') }
     const age = Date.now() - this.feedAt
     const network: Link = this.demo ? { state: 'ok', detail: t('Simulated traffic') }
@@ -229,6 +247,18 @@ export class Engine extends EventEmitter {
         : this.feedError ? { state: 'off', detail: t('No answer from IVAO. Check your internet') }
           : { state: 'waiting', detail: t('Getting the network traffic') }
     return { aurora, network }
+  }
+
+  /** Keeps track of each alert, to know when it started and whether it was dismissed. */
+  private live(alerts: Alert[], now: number): LiveAlert[] {
+    const known = this.s.alerts
+    for (const { id } of alerts) {
+      const a = known.get(id)
+      if (a) a.seen = now
+      else known.set(id, { since: now, seen: now, dismissed: false })
+    }
+    for (const [id, a] of known) if (now - a.seen > ALERT_OVER_MS) known.delete(id)
+    return alerts.flatMap((a) => { const k = known.get(a.id)!; return k.dismissed ? [] : [{ ...a, since: k.since }] })
   }
 
   private atis(): AtisInfo | null {
@@ -252,10 +282,10 @@ export class Engine extends EventEmitter {
     const now = Date.now()
     const owns = plan ? atisOwner(plan.airports[0] ?? '', plan.callsign, this.online.map((a) => a.callsign)) === plan.callsign : false
     const alerts = plan && this.stage === 'control'
-      ? computeAlerts({ flights, airports: this.sessionAirports(), allAirports: this.airports.get, metar: this.s.metar, atis, ownsAtis: owns, plan, me: plan.callsign, tailwindLimit: settings.tailwindLimit, levelCheck: settings.levelCheck, now }).filter((a) => !this.s.dismissed.has(a.id))
+      ? this.live(computeAlerts({ flights, airports: this.sessionAirports(), allAirports: this.airports.get, metar: this.s.metar, atis, ownsAtis: owns, plan, me: plan.callsign, tailwindLimit: settings.tailwindLimit, levelCheck: settings.levelCheck, now }), now)
       : []
     return {
-      now, stage: this.stage, demo: Boolean(this.demo), compact: this.compact, settings, links, auroraCallsign: this.auroraCallsign,
+      now, stage: this.stage, demo: this.training, compact: this.compact, settings, links, auroraCallsign: this.auroraCallsign,
       plan, startedAt: this.s.startedAt, airports: this.sessionAirports(), metar: this.s.metar, taf: this.s.taf,
       notams: this.s.notams, notamStatus: this.s.notamStatus,
       checks: plan ? computeChecks({ plan, vid: this.demo ? '' : settings.vid, aurora: links.aurora, auroraCallsign: this.auroraCallsign, network: links.network, online: this.online, atis }) : [],
@@ -277,8 +307,12 @@ export class Engine extends EventEmitter {
 
   async begin(demo: boolean) {
     this.s = freshSession()
-    if (demo && !this.demo) await this.startDemo(this.airports.get('SBGR')!)
-    if (!demo) this.endDemo(true)
+    if (demo) {
+      this.training = true
+      if (!this.demo) await this.startDemo(this.airports.get('SBGR')!)
+      // Cancelled while the simulator was opening.
+      if (!this.training) return
+    } else this.endDemo(true)
     this.stage = 'prepare'
     this.changed()
   }
@@ -292,9 +326,14 @@ export class Engine extends EventEmitter {
       // In training, "connecting" happens by itself, with the delay of a real connection.
       const plan = this.s.plan!
       const demo = this.demo
-      if (demo && demo.world.station !== plan.callsign) {
-        setTimeout(() => demo.world.connect(plan.callsign, null), 2_500)
-        setTimeout(() => { demo.world.atis = { arr: plan.arr, dep: plan.dep, tl: plan.tl, ta: plan.ta } }, 5_000)
+      if (demo) {
+        this.demoSteps.forEach(clearTimeout)
+        this.demoSteps = [setTimeout(() => {
+          demo.world.atis = { arr: plan.arr, dep: plan.dep, tl: plan.tl, ta: plan.ta }
+          const next = this.polls.find((p) => p.name === 'ATIS')
+          if (next) next.last = 0
+        }, 5_000)]
+        if (demo.world.station !== plan.callsign) this.demoSteps.push(setTimeout(() => demo.world.connect(plan.callsign, null), 2_500))
       }
     }
     this.changed()
@@ -302,23 +341,27 @@ export class Engine extends EventEmitter {
 
   search(query: string) { return this.airports.search(String(query)) }
 
-  /** Weather for the chosen airport, before the plan is settled. */
+  /** Keeps what is being typed, so another tab does not lose it, and gets the weather for a new airport. */
   async preview(plan: Plan) {
-    if (this.demo && plan.airports[0] !== this.demo.world.airport.icao) {
-      const airport = this.airports.get(plan.airports[0])
-      if (airport) await this.startDemo(airport)
-    }
+    if (this.stage !== 'prepare') return
     const changedAirport = this.s.plan?.airports[0] !== plan.airports[0]
     this.s.plan = plan
-    if (changedAirport) { Object.assign(this.s, { metar: null, taf: '', notams: [], notamStatus: '' }); await this.refreshWeather() }
+    if (changedAirport) {
+      Object.assign(this.s, { metar: null, taf: '', notams: [], notamStatus: '' })
+      const airport = this.airports.get(plan.airports[0])
+      if (this.training && airport && airport.icao !== this.demo?.world.airport.icao) await this.startDemo(airport)
+      await this.refreshWeather()
+    }
     this.changed()
   }
 
   savePlan(plan: Plan) {
+    // A late answer from a screen that is closing must not bring the plan back.
+    if (!['prepare', 'package', 'verify'].includes(this.stage)) return
     if (!parseCallsign(plan.callsign)) throw new Error('Invalid callsign')
     this.s.plan = plan
     const icao = plan.airports[0]
-    if (icao && /^\d{4,5}$/.test(plan.ta)) this.store.update({ transitionAltitude: { ...this.store.settings.transitionAltitude, [icao]: plan.ta } })
+    if (icao && /^\d{4,5}$/.test(plan.ta) && this.store.settings.transitionAltitude[icao] !== plan.ta) this.store.update({ transitionAltitude: { ...this.store.settings.transitionAltitude, [icao]: plan.ta } })
     this.changed()
   }
 
@@ -326,17 +369,22 @@ export class Engine extends EventEmitter {
     if (!this.s.plan) return
     this.stage = 'control'
     this.s.startedAt ??= Date.now()
-    this.feedAt = this.demo ? this.feedAt : 0
+    this.feedAt = this.training ? this.feedAt : 0
     void this.refreshNetwork()
     this.changed()
   }
 
-  finish() {
+  private saveSummary() {
     const { plan, startedAt, landings, takeoffs, handled } = this.s
-    if (plan && startedAt) this.store.setSummary({ callsign: plan.callsign, startedAt, endedAt: Date.now(), landings, takeoffs, handled: [...handled], demo: Boolean(this.demo) })
+    if (plan && startedAt) this.store.setSummary({ callsign: plan.callsign, startedAt, endedAt: Date.now(), landings, takeoffs, handled: [...handled], demo: this.training })
+  }
+
+  finish() {
+    if (this.stage !== 'control') return
+    this.saveSummary()
     this.compact = false
     this.emit('compact', false)
-    this.stage = startedAt ? 'summary' : 'home'
+    this.stage = 'summary'
     this.changed()
   }
 
@@ -356,11 +404,15 @@ export class Engine extends EventEmitter {
     this.changed()
   }
 
-  dismiss(id: string) { this.s.dismissed.add(String(id)); this.changed() }
+  dismiss(id: string) {
+    const alert = this.s.alerts.get(String(id))
+    if (alert) alert.dismissed = true
+    this.changed()
+  }
 
-  addTimer(label: string, seconds: number, callsign?: string) {
+  addTimer(label: string, seconds: number, callsign?: string, wake = false) {
     const s = Math.min(3600, Math.max(5, Math.round(Number(seconds) || 0)))
-    this.s.timers.push({ id: crypto.randomUUID(), label: String(label).slice(0, 60), endsAt: Date.now() + s * 1000, callsign })
+    this.s.timers.push({ id: crypto.randomUUID(), label: String(label).slice(0, 60), endsAt: Date.now() + s * 1000, callsign, wake: Boolean(wake) })
     this.changed()
   }
   removeTimer(id: string) { this.s.timers = this.s.timers.filter((t) => t.id !== id); this.changed() }
@@ -375,7 +427,7 @@ export class Engine extends EventEmitter {
     this.store.update(patch)
     const after = this.store.settings
     if (before.language !== after.language) { setLanguage(after.language); void this.refreshWeather() }
-    if (!this.demo && (before.auroraHost !== after.auroraHost || before.auroraPort !== after.auroraPort)) this.connectAurora(after.auroraHost, after.auroraPort)
+    if (!this.training && (before.auroraHost !== after.auroraHost || before.auroraPort !== after.auroraPort)) this.connectAurora(after.auroraHost, after.auroraPort)
     this.changed()
   }
   setAisweb(apiKey: string, apiPass: string) {
@@ -388,16 +440,22 @@ export class Engine extends EventEmitter {
   // ---------- Training ----------
 
   private async startDemo(airport: NonNullable<ReturnType<Airports['get']>>) {
-    this.endDemo()
+    this.closeDemo()
+    const turn = this.demoTurn
     const world = new World(airport, Number(this.store.settings.vid))
     const { port, close } = await serveWorld(world)
+    // Another airport was picked, or the training was cancelled, while this one was opening.
+    if (turn !== this.demoTurn) return close()
     const feed = () => this.applyFeed(normalizeFeed(world.feed()))
     this.demo = { world, close, timer: setInterval(() => { world.tick(SIM_SPEED); feed(); this.changed() }, 1_000) }
     feed()
     this.connectAurora('127.0.0.1', port)
   }
 
-  private endDemo(reconnect = false) {
+  private closeDemo() {
+    this.demoTurn++
+    this.demoSteps.forEach(clearTimeout)
+    this.demoSteps = []
     if (!this.demo) return
     clearInterval(this.demo.timer)
     this.demo.close()
@@ -405,6 +463,12 @@ export class Engine extends EventEmitter {
     this.pilots = []
     this.online = []
     this.feedAt = 0
+  }
+
+  private endDemo(reconnect = false) {
+    if (!this.training) return
+    this.training = false
+    this.closeDemo()
     if (reconnect) {
       this.connectAurora(this.store.settings.auroraHost, this.store.settings.auroraPort)
       void this.refreshNetwork()

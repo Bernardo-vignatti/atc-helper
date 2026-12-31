@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, Check, ExternalLink, MapPin, Plus, Search, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { cleanLevel } from '../../../shared/atis.ts'
 import { buildCallsign, POSITION_NAMES, POSITIONS } from '../../../shared/callsign.ts'
 import { formatWind } from '../../../shared/metar.ts'
 import { suggestRunways, windComponents } from '../../../shared/runway.ts'
@@ -20,7 +21,7 @@ export function Session({ s }: { s: ViewState }) {
     <motion.div className="session" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }}>
       <div className="stepper">
         {STEPS.map((id, i) => (
-          <motion.button key={id} layout disabled={i > current} className={i === current ? 'on' : i < current ? 'past' : ''} animate={{ x: i === current ? 8 : 0 }} onClick={() => void call('go', id)}>
+          <motion.button key={id} layout layoutDependency={current} disabled={i > current} className={i === current ? 'on' : i < current ? 'past' : ''} animate={{ x: i === current ? 8 : 0 }} onClick={() => void call('go', id)}>
             <i>{i < current ? <Check size={13} /> : i + 1}</i>{names[id]}
           </motion.button>
         ))}
@@ -35,35 +36,36 @@ export function Session({ s }: { s: ViewState }) {
 
 // ---------- 1. Prepare ----------
 
-function AirportSearch({ placeholder, onPick }: { placeholder: string; onPick: (a: Airport) => void }) {
+function AirportSearch({ placeholder, onPick, onLeave }: { placeholder: string; onPick: (a: Airport) => void; onLeave?: () => void }) {
   const [q, setQ] = useState('')
-  const [found, setFound] = useState<Airport[]>([])
+  const [answer, setAnswer] = useState<{ q: string; list: Airport[] }>({ q: '', list: [] })
   const [active, setActive] = useState(0)
   const last = useRef('')
   useEffect(() => {
     last.current = q
-    if (q.trim().length < 2) return setFound([])
-    void call('search', q).then((r: Airport[]) => { if (last.current === q) { setFound(r); setActive(0) } })
+    if (q.trim().length < 2) return setAnswer({ q, list: [] })
+    void call('search', q).then((list: Airport[]) => { if (last.current === q) { setAnswer({ q, list }); setActive(0) } })
   }, [q])
-  const pick = (a: Airport | undefined) => { if (a) { onPick(a); setQ(''); setFound([]) } }
+  const found = answer.list
+  const pick = (a: Airport | undefined) => { if (a) { onPick(a); setQ('') } }
   return (
     <div className="search">
       <Search size={17} />
       <input autoFocus value={q} placeholder={placeholder} aria-label={placeholder} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
-            // Fast typists press Enter before the list arrives.
-            if (found.length) pick(found[active])
+            // Fast typists press Enter before the list arrives. A mouse resting where the list opens does not choose.
+            if (answer.q === q) pick(found[active])
             else void call('search', q).then((r: Airport[]) => pick(r[0]))
           }
-          else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(found.length - 1, i + 1)) }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.max(0, Math.min(found.length - 1, i + 1))) }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(0, i - 1)) }
-          else if (e.key === 'Escape') setFound([])
+          else if (e.key === 'Escape') { setQ(''); onLeave?.() }
         }} />
       <AnimatePresence>
-        {(found.length > 0 || (q.trim().length >= 4 && last.current === q)) && (
+        {(found.length > 0 || (q.trim().length >= 4 && answer.q === q)) && (
           <motion.ul initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-            {found.map((a, i) => <li key={a.icao}><button type="button" className={i === active ? 'on' : ''} onMouseEnter={() => setActive(i)} onClick={() => pick(a)}><b className="mono">{a.icao}</b><span>{a.name}<small>{a.city}</small></span></button></li>)}
+            {found.map((a, i) => <li key={a.icao}><button type="button" className={i === active ? 'on' : ''} onMouseMove={(e) => { if (e.movementX || e.movementY) setActive(i) }} onClick={() => pick(a)}><b className="mono">{a.icao}</b><span>{a.name}<small>{a.city}</small></span></button></li>)}
             {found.length === 0 && <li className="empty">{t('No airport with that name or code.')}</li>}
           </motion.ul>
         )}
@@ -79,8 +81,8 @@ function Prepare({ s }: { s: ViewState }) {
   const [plan, setPlan] = useState<Plan>(s.plan ?? empty)
   const [middle, setMiddle] = useState(() => (s.plan ? s.plan.callsign.split('_').slice(1, -1).join('_') : ''))
   const [prefix, setPrefix] = useState(() => s.plan?.callsign.split('_')[0] ?? '')
-  const [touched, setTouched] = useState(Boolean(s.plan?.arr.length || s.plan?.dep.length))
-  const [tlTouched, setTlTouched] = useState(Boolean(s.plan?.tl))
+  const [touched, setTouched] = useState(Boolean(s.plan?.byHand?.runways))
+  const [tlTouched, setTlTouched] = useState(Boolean(s.plan?.byHand?.tl))
   const main = airports[0]
   const area = plan.position === 'CTR' || plan.position === 'FSS'
   const metar = main && s.metar?.icao === main.icao ? s.metar : null
@@ -92,17 +94,22 @@ function Prepare({ s }: { s: ViewState }) {
   useEffect(() => { if (!touched && suggested.length) setPlan((p) => ({ ...p, arr: suggested, dep: suggested })) }, [suggested, touched])
   useEffect(() => { if (!tlTouched) setPlan((p) => ({ ...p, tl: tl?.value ?? '' })) }, [tl?.value, tlTouched])
 
+  const draft = (p: Plan): Plan => ({ ...p, callsign, airports: airports.map((a) => a.icao), byHand: { runways: touched, tl: tlTouched } })
+  // Whatever is on screen is kept, so a look at Settings does not start it over.
+  useEffect(() => { if (main) void call('preview', draft(plan)) }, [plan, callsign, airports, touched, tlTouched])
+
   const choose = (a: Airport) => {
-    const next = { ...empty, position: plan.position, airports: [a.icao], callsign: buildCallsign(a.icao, middle, plan.position), ta: s.settings.transitionAltitude[a.icao] ?? '' }
-    setAirports([a]); setPrefix(a.icao); setPlan(next); setTouched(false); setTlTouched(false)
-    void call('preview', next)
+    setAirports([a]); setPrefix(a.icao); setTouched(false); setTlTouched(false)
+    setPlan({ ...empty, position: plan.position, ta: s.settings.transitionAltitude[a.icao] ?? '' })
   }
   const toggle = (kind: 'arr' | 'dep', id: string) => { setTouched(true); setPlan((p) => ({ ...p, [kind]: p[kind].includes(id) ? p[kind].filter((x) => x !== id) : [...p[kind], id].sort() })) }
   const next = async () => {
-    await call('savePlan', { ...plan, callsign, airports: airports.map((a) => a.icao) })
+    // Centers cover several airports and report no runways.
+    await call('savePlan', { ...draft(plan), tl: cleanLevel(plan.tl), ...(area && { arr: [], dep: [] }) })
     await call('go', 'package')
   }
-  const ready = main && /^[A-Z][A-Z0-9]{3}$/.test(prefix) && (area || (plan.arr.length > 0 && plan.dep.length > 0))
+  const named = /^[A-Z][A-Z0-9]{3}$/.test(prefix)
+  const ready = main && named && (area || (plan.arr.length > 0 && plan.dep.length > 0))
 
   return (
     <Page title={main ? main.name : t('Where are you controlling?')} subtitle={main ? t('{place}, elevation {ft} ft', { place: main.city || main.country, ft: main.elevation }) : t('Search by ICAO code, city or name.')}
@@ -143,21 +150,21 @@ function Prepare({ s }: { s: ViewState }) {
           <Card title={t('Transition')}>
             <div className="row fields">
               <label className="field"><span>{t('Altitude (TA), in feet')}</span><input className="mono" inputMode="numeric" placeholder="8000" maxLength={5} value={plan.ta} onChange={(e) => { const ta = e.target.value.replace(/\D/g, ''); setPlan((p) => ({ ...p, ta })) }} /></label>
-              <label className="field"><span>{t('Level (TL)')}</span><input className="mono" placeholder="FL095" maxLength={5} value={plan.tl} onChange={(e) => { setTlTouched(true); setPlan((p) => ({ ...p, tl: e.target.value.toUpperCase() })) }} /></label>
+              <label className="field"><span>{t('Level (TL)')}</span><input className="mono" placeholder="FL095" maxLength={5} value={plan.tl} onChange={(e) => { setTlTouched(e.target.value !== ''); setPlan((p) => ({ ...p, tl: e.target.value.toUpperCase() })) }} onBlur={() => setPlan((p) => ({ ...p, tl: cleanLevel(p.tl) }))} /></label>
             </div>
             <p className="note">{tl && plan.tl === tl.value ? (tl.estimated ? t('Estimated TL: the ICA 100-37 table stops at a TA of 9000 ft. Check the local manual.') : t('TL from the ICA 100-37 table for QNH {qnh}.', { qnh: metar?.qnh ?? '' })) : t('The TA is kept for next time. In Brazil, the TL is worked out from the QNH.')}</p>
           </Card>
           <Weather s={s} />
         </div>
       </>}
-      {main && <div className="bar"><span className="note">{ready ? t('All set to build the ATIS.') : t('Pick at least one landing and one takeoff runway.')}</span><button className="btn accent big" disabled={!ready} onClick={() => void next()}>{t('Build the ATIS')}<ArrowRight size={18} /></button></div>}
+      {main && <div className="bar"><span className="note">{ready ? t('All set to build the ATIS.') : named ? t('Pick at least one landing and one takeoff runway.') : t('The prefix has 4 characters, such as {icao}.', { icao: main.icao })}</span><button className="btn accent big" disabled={!ready} onClick={() => void next()}>{t('Build the ATIS')}<ArrowRight size={18} /></button></div>}
     </Page>
   )
 }
 
 function AddAirport({ onPick }: { onPick: (a: Airport) => void }) {
   const [open, setOpen] = useState(false)
-  return open ? <div className="add"><AirportSearch placeholder={t('Another airport')} onPick={(a) => { onPick(a); setOpen(false) }} /></div>
+  return open ? <div className="add" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}><AirportSearch placeholder={t('Another airport')} onPick={(a) => { onPick(a); setOpen(false) }} onLeave={() => setOpen(false)} /></div>
     : <button className="tag button" onClick={() => setOpen(true)}><Plus size={13} />{t('Add airport')}</button>
 }
 
@@ -174,7 +181,14 @@ export function Weather({ s }: { s: ViewState }) {
 function RunwayRose({ airport, wind, plan }: { airport: Airport; wind: Wind | null; plan: Plan }) {
   const pairs = airport.runways.filter((_, i) => i % 2 === 0).map((r, i) => ({ a: r, b: airport.runways[i * 2 + 1] }))
   const longest = Math.max(...pairs.map((p) => p.a.lengthFt), 1)
-  const groups = new Map<number, number>()
+  const apart = (x: number, y: number) => Math.abs((((x - y) % 180) + 270) % 180 - 90)
+  const side = (id: string) => id.replace('L', '0').replace('C', '1').replace('R', '2')
+  const drawn = pairs.map(({ a, b }) => {
+    // Parallels are spread apart only to fit the drawing, one place each. Left for someone landing on `a` stays on the left.
+    const parallels = pairs.map((p) => p.a).filter((r) => apart(r.heading, a.heading) <= 5).sort((x, y) => side(x.id).localeCompare(side(y.id)))
+    return { a, b, x: (parallels.indexOf(a) - (parallels.length - 1) / 2) * 24, half: 28 + 30 * (a.lengthFt / longest) }
+  })
+  const used = (id: string) => [plan.arr.includes(id) && 'arr', plan.dep.includes(id) && 'dep'].filter(Boolean).join(' ')
   const flow = wind && wind.dir !== null && wind.speed > 0
   return (
     <svg className="rose" viewBox="-110 -110 220 220" role="img" aria-label={t('Runways of {icao}', { icao: airport.icao })}>
@@ -182,22 +196,11 @@ function RunwayRose({ airport, wind, plan }: { airport: Airport; wind: Wind | nu
       {Array.from({ length: 36 }, (_, i) => <line key={i} className="tick" x1="0" y1={i % 9 ? -96 : -92} x2="0" y2="-100" transform={`rotate(${i * 10})`} />)}
       {['N', 'E', 'S', 'W'].map((c, i) => <text key={c} x={Math.sin((i * Math.PI) / 2) * 84} y={-Math.cos((i * Math.PI) / 2) * 84 + 3.5}>{t(c)}</text>)}
       {flow && <g transform={`rotate(${wind.dir})`} className="wind">{[-34, 0, 34].map((x) => <path key={x} d={`M${x} -78V78M${x - 5} 70l5 8 5-8`} style={{ animationDuration: `${Math.max(0.5, 14 / wind.speed)}s` }} />)}</g>}
-      {pairs.map(({ a, b }) => {
-        const axis = Math.round((a.heading % 180) / 10)
-        const n = groups.get(axis) ?? 0
-        groups.set(axis, n + 1)
-        const siblings = pairs.filter((p) => Math.round((p.a.heading % 180) / 10) === axis).length
-        // Parallels are spread apart only to fit the drawing. Left for someone landing on `a` stays on the left.
-        const order = a.id.endsWith('L') ? 0 : a.id.endsWith('C') ? 1 : a.id.endsWith('R') ? siblings - 1 : n
-        const x = (order - (siblings - 1) / 2) * 24
-        const half = 28 + 30 * (a.lengthFt / longest)
-        const used = (id: string) => (plan.arr.includes(id) ? 'arr' : '') + (plan.dep.includes(id) ? ' dep' : '')
-        return <g key={a.id} transform={`rotate(${a.heading}) translate(${x})`} className="rwy">
-          <rect x="-5" y={-half} width="10" height={half * 2} rx="1.5" /><line y1={-half + 9} y2={half - 9} />
-          <g className={`end ${used(a.id)}`} transform={`translate(0 ${half + 9}) rotate(${-a.heading})`}><circle r="9.5" /><text y="3">{a.id}</text></g>
-          {b && <g className={`end ${used(b.id)}`} transform={`translate(0 ${-half - 9}) rotate(${-a.heading})`}><circle r="9.5" /><text y="3">{b.id}</text></g>}
-        </g>
-      })}
+      {drawn.map(({ a, x, half }) => <g key={a.id} transform={`rotate(${a.heading}) translate(${x})`} className="rwy"><rect x="-5" y={-half} width="10" height={half * 2} rx="1.5" /><line y1={-half + 9} y2={half - 9} /></g>)}
+      {/* The numbers go over every runway, and the ones in use over the others. */}
+      {drawn.flatMap(({ a, b, x, half }) => [{ id: a.id, a, x, y: half + 9 }, ...(b ? [{ id: b.id, a, x, y: -half - 9 }] : [])]).sort((m, n) => used(m.id).length - used(n.id).length).map(({ id, a, x, y }) => (
+        <g key={id} className={`end ${used(id)}`} transform={`rotate(${a.heading}) translate(${x} ${y}) rotate(${-a.heading})`}><circle r="9.5" /><text y="3">{id}</text></g>
+      ))}
     </svg>
   )
 }
@@ -208,7 +211,7 @@ function Package({ s }: { s: ViewState }) {
   const plan = s.plan!
   const icao = plan.airports[0]
   const [remarks, setRemarks] = useState(plan.remarks)
-  const [copied, setCopied] = useState<string[]>([])
+  const [copied, setCopied] = useState(plan.copied ?? [])
   const [name, setName] = useState('')
   const templates = s.settings.templates[icao] ?? []
   const fields: [string, string, string][] = [
@@ -221,28 +224,31 @@ function Package({ s }: { s: ViewState }) {
     ['Remarks', remarks.trim(), t('Bottom right corner')],
   ]
   const usable = fields.filter(([, v]) => v)
-  const nextField = usable.find(([k]) => !copied.includes(k))
-  const mark = (k: string) => setCopied((c) => (c.includes(k) ? c : [...c, k]))
-  const save = () => call('savePlan', { ...plan, remarks: remarks.trim() })
+  const isCopied = (k: string, v: string) => copied.includes(`${k}=${v}`)
+  const nextField = usable.find(([k, v]) => !isCopied(k, v))
+  const mark = (k: string, v: string) => setCopied((c) => [...c.filter((x) => !x.startsWith(`${k}=`)), `${k}=${v}`])
+  const save = () => call('savePlan', { ...plan, remarks: remarks.trim(), copied })
+  // Saved on every change, so a look at another tab does not lose it.
+  useEffect(() => { void save() }, [remarks, copied])
   const leave = async (stage: string) => { await save(); await call('go', stage) }
   const saveTemplate = () => { void setSettings({ templates: { ...s.settings.templates, [icao]: [...templates.filter((x) => x.name !== name.trim()), { name: name.trim(), text: remarks.trim() }] } }); setName('') }
 
   return (
     <Page title={t('Copy and paste into Aurora')} subtitle={t('In the same order as the ATIS window. Aurora does not accept a ready-made ATIS, so each field has its own button.')} aside={<div className="callsign mono">{plan.callsign}</div>}>
       <div className="two package">
-        <Card title={t('Fields')} tag={<span className="tag">{t('{a} of {b}', { a: copied.length, b: usable.length })}</span>}>
+        <Card title={t('Fields')} tag={<span className="tag">{t('{a} of {b}', { a: usable.filter(([k, v]) => isCopied(k, v)).length, b: usable.length })}</span>}>
           <ul className="copy">
             {usable.map(([k, v, hint]) => (
-              <motion.li key={k} layout className={`${copied.includes(k) ? 'copied' : ''} ${nextField?.[0] === k ? 'next' : ''}`} animate={{ x: nextField?.[0] === k ? 8 : 0 }}>
-                <span><b>{k}</b><small>{hint}</small></span><em className="mono">{v}</em><CopyButton text={v} onCopied={() => mark(k)} />
+              <motion.li key={k} layout layoutDependency={usable.length} className={`${isCopied(k, v) ? 'copied' : ''} ${nextField?.[0] === k ? 'next' : ''}`} animate={{ x: nextField?.[0] === k ? 8 : 0 }}>
+                <span><b>{k}</b><small>{hint}</small></span><em className="mono">{v}</em><CopyButton text={v} onCopied={() => mark(k, v)} />
               </motion.li>
             ))}
           </ul>
-          <button className="btn accent wide" disabled={!nextField} onClick={() => { if (nextField) { void window.atc.copy(nextField[1]); mark(nextField[0]) } }}>{nextField ? t('Copy next: {field}', { field: nextField[0] }) : <><Check size={16} />{t('All copied')}</>}</button>
+          <button className="btn accent wide" disabled={!nextField} onClick={() => { if (nextField) { void window.atc.copy(nextField[1]); mark(nextField[0], nextField[1]) } }}>{nextField ? t('Copy next: {field}', { field: nextField[0] }) : <><Check size={16} />{t('All copied')}</>}</button>
         </Card>
         <div className="stack">
           <Card title="Remarks" tag={<span className="tag mono">{remarks.length}</span>}>
-            <textarea rows={4} value={remarks} placeholder={t('Local procedures, CPDLC, restrictions...')} aria-label="Remarks" onChange={(e) => { setRemarks(e.target.value.replace(/\n/g, ' ')); setCopied((c) => c.filter((k) => k !== 'Remarks')) }} />
+            <textarea rows={4} value={remarks} placeholder={t('Local procedures, CPDLC, restrictions...')} aria-label="Remarks" onChange={(e) => setRemarks(e.target.value.replace(/\n/g, ' '))} />
             {templates.length > 0 && <div className="chips">{templates.map((m) => <span key={m.name} className="tag"><button title={m.text} onClick={() => setRemarks(m.text)}>{m.name}</button><button aria-label={t('Delete template {name}', { name: m.name })} onClick={() => void setSettings({ templates: { ...s.settings.templates, [icao]: templates.filter((x) => x !== m) } })}><X size={12} /></button></span>)}</div>}
             <div className="row fields"><label className="field"><span>{t('Save as a template for {icao}', { icao })}</span><input value={name} maxLength={24} placeholder={t('E.g. Parallel operations')} onChange={(e) => setName(e.target.value)} /></label><button className="btn" disabled={!name.trim() || !remarks.trim()} onClick={saveTemplate}>{t('Keep')}</button></div>
           </Card>

@@ -16,6 +16,8 @@ export interface ClientOptions { host: string; port: number; minGapMs?: number; 
 export class AuroraClient extends EventEmitter {
   connected = false
   lastError = ''
+  /** Commands in a row without an answer. */
+  silent = 0
   private socket: Socket | null = null
   private buffer = ''
   private queue: Job[] = []
@@ -61,6 +63,7 @@ export class AuroraClient extends EventEmitter {
     socket.on('connect', () => {
       this.connected = true
       this.lastError = ''
+      this.silent = 0
       this.emit('link', true)
     })
     socket.on('data', (chunk) => this.receive(String(chunk)))
@@ -97,6 +100,7 @@ export class AuroraClient extends EventEmitter {
     this.lastSend = Date.now()
     const timer = setTimeout(() => {
       this.current = null
+      this.silent++
       job.reject(new LinkError(`Aurora did not answer ${job.command}`))
       this.pump()
     }, this.o.timeoutMs)
@@ -117,6 +121,7 @@ export class AuroraClient extends EventEmitter {
       if (!reply) continue
       clearTimeout(timer)
       this.current = null
+      this.silent = 0
       if (reply.ok) job.resolve(reply.fields)
       else job.reject(new Error(reply.error))
       this.pump()

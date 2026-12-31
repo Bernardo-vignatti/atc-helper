@@ -1,4 +1,5 @@
 import { bearing } from './geo.ts'
+import { groupTime } from './metar.ts'
 import { windComponents } from './runway.ts'
 import type { Airport, Alert, AtisInfo, Flight, Metar, Plan, Severity } from './types.ts'
 import { t } from './i18n.ts'
@@ -79,7 +80,9 @@ export function computeAlerts(i: AlertInput): Alert[] {
     if (worst && -worst.c!.head > i.tailwindLimit)
       add('caution', `tail:${worst.id}:${i.metar.group}`, t('{kt} kt tailwind on runway {rwy}', { kt: -worst.c!.head, rwy: worst.id }), t('Consider changing the runway in use'))
 
-    if (i.ownsAtis && i.atis?.metarGroup && i.atis.metarGroup !== i.metar.group && (i.metar.issuedAt ?? 0) < i.now - 5 * 60_000)
+    // The ATIS may also be ahead: Aurora can have a METAR that did not get here yet.
+    const published = i.ownsAtis && i.atis?.metarGroup ? groupTime(i.atis.metarGroup, i.now) : null
+    if (published !== null && i.metar.issuedAt !== null && published < i.metar.issuedAt && i.metar.issuedAt < i.now - 5 * 60_000)
       add('caution', `atis:${i.metar.group}`, t('ATIS has an old METAR'), t('Publish it again with METAR {group}', { group: i.metar.group }))
   }
   return out.sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.id.localeCompare(b.id))

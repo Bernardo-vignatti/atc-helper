@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeAlerts, wrongLevel, type AlertInput } from '../src/shared/alerts.ts'
-import { parseAtis, parseAuroraAtis } from '../src/shared/atis.ts'
+import { cleanLevel, parseAtis, parseAuroraAtis } from '../src/shared/atis.ts'
 import { atisOwner, buildCallsign, parseCallsign } from '../src/shared/callsign.ts'
 import { computeChecks, type CheckInput } from '../src/shared/checks.ts'
 import { toFlight, type RawPilot } from '../src/shared/flights.ts'
@@ -78,7 +78,19 @@ describe('callsign and ATIS', () => {
     expect(parseAtis('Brasilia International Airport ATIS Information BRAVO recorded at 0005z SBBR 300000Z 14007KT CAVOK 27/16 Q1018 ARR RWY 11R 11L DEP RWY 11R 11L  RMK SIPO')).toEqual({ arr: ['11R', '11L'], dep: ['11R', '11L'], tl: '', ta: '', metarGroup: '300000Z', letter: 'B' })
     expect(parseAtis('X Information DELTA recorded at 0016z SBCF 300000Z ARR RWY 16 ILS X ILS Y DEP RWY 16 TL FL105 TA 10000ft RMK SBBH T/L - RWY 13')).toMatchObject({ arr: ['16'], dep: ['16'], tl: 'FL105', ta: '10000', letter: 'D' })
   })
+  // Published on the network on 2026-12-31.
+  it.each([
+    ['HERE IS ATHINA ATIS AIRPORT INFORMATION INDIA RECORDED AT 0035z APPROACH TYPE ILS X LANDING RWY 03R TAKEOFF RWY 03R TRANSITION LEVEL 100 TRANSITION ALTITUDE 9000ft LGAV 310020Z 00000KT', { arr: ['03R'], dep: ['03R'], tl: 'FL100', ta: '9000', letter: 'I' }],
+    ['Edinburgh INFORMATION CHARLIE TIME 0007Z RUNWAY IN USE 24 TL80 EGPH 302350Z 22007KT 190V250 9999', { arr: ['24'], dep: ['24'], tl: 'FL080', letter: 'C' }],
+    ['Information ALPHA recorded at 2331z  ARR RWY 7 DEP RWY 7  CONFIRM ATIS INFO ALPHA', { arr: ['07'], dep: ['07'], letter: 'A' }],
+    ['SKRG 310000Z 02004KT TL FL190 TA 18000ft RMK Incheon DEP RW __, ARR RW __.', { arr: [], dep: [], tl: 'FL190', ta: '18000' }],
+  ])('reads other ways to write it: %s', (text, expected) => expect(parseAtis(text)).toMatchObject(expected))
+  it('understands the level however it is typed', () => {
+    expect(['95', '095', 'fl95', 'F095', ' FL095 '].map(cleanLevel)).toEqual(Array(5).fill('FL095'))
+    expect(['', 'abc', '4500'].map(cleanLevel)).toEqual(['', 'ABC', '4500'])
+  })
   it('reads Aurora\'s #ATIS record', () => {
+    expect(parseAuroraAtis(['A', 'KPIT', '7', '28L 5', '18000', '180'])).toMatchObject({ arr: ['07'], dep: ['28L', '05'], tl: 'FL180' })
     expect(parseAuroraAtis(['A', 'SBGR', '10R', '10L', '8000', 'FL095'])).toMatchObject({ arr: ['10R'], dep: ['10L'], tl: 'FL095', ta: '8000', letter: 'A' })
     expect(parseAuroraAtis([''])).toBeNull()
   })
@@ -136,6 +148,8 @@ describe('alerts', () => {
     const atis = { arr: ['10R'], dep: ['10L'], tl: '', ta: '', letter: 'A', metarGroup: '292300Z' }
     expect(alerts({ metar: calm, atis })).toEqual(['atis:300000Z'])
     expect(alerts({ metar: calm, atis, ownsAtis: false })).toEqual([])
+    // Aurora got the 01Z report first: the ATIS is right and the app is the one behind.
+    expect(alerts({ metar: calm, atis: { ...atis, metarGroup: '300100Z' } })).toEqual([])
   })
   it('checks the level only when the track leaves no doubt', () => {
     const f = (level: string, rules = 'I') => flight({ level, rules })
@@ -164,6 +178,7 @@ describe('checks', () => {
     expect(c).toMatchObject({ state: 'problem' })
     expect(c.detail).toContain('28L')
   })
+  it('accepts a level and an altitude typed another way', () => expect(states({ plan: { ...plan, tl: '95', ta: '08000' } })[3]).toBe('ok'))
   it('waits for the network without calling it an error, and does not ask for an ATIS from who does not publish it', () => {
     expect(states({ online: [], atis: null })).toEqual(['ok', 'ok', 'waiting', 'waiting'])
     const gnd = { ...plan, callsign: 'SBGR_GND', position: 'GND' as const }

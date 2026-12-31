@@ -48,6 +48,10 @@ export interface Plan {
   arr: string[]; dep: string[]
   tl: string; ta: string
   remarks: string
+  /** What the person set by hand. The rest keeps following the weather. */
+  byHand?: { runways: boolean; tl: boolean }
+  /** Fields already copied to Aurora, as "field=value": a new value has to be copied again. */
+  copied?: string[]
 }
 
 export type LinkState = 'ok' | 'waiting' | 'off'
@@ -59,7 +63,10 @@ export interface Check { id: string; label: string; state: CheckState; detail: s
 export type Severity = 'critical' | 'caution' | 'info'
 export interface Alert { id: string; severity: Severity; title: string; action: string; callsign?: string }
 
-export interface Timer { id: string; label: string; endsAt: number; callsign?: string }
+/** An alert on screen. `since` changes when the same problem goes away and comes back. */
+export type LiveAlert = Alert & { since: number }
+
+export interface Timer { id: string; label: string; endsAt: number; callsign?: string; wake?: boolean }
 
 export type Stage = 'home' | 'prepare' | 'package' | 'verify' | 'control' | 'summary'
 
@@ -108,7 +115,7 @@ export interface AppState {
   checks: Check[]
   flights: Flight[]
   selected: string
-  alerts: Alert[]
+  alerts: LiveAlert[]
   timers: Timer[]
   notes: Record<string, string>
   onlineAtc: OnlineAtc[]

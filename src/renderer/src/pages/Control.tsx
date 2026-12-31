@@ -7,7 +7,7 @@ import { windComponents } from '../../../shared/runway.ts'
 import type { Alert, Flight, ViewState } from '../../../shared/types.ts'
 import { departureWakeSeconds } from '../../../shared/wake.ts'
 import { call, countdown, duration, utc } from '../lib.ts'
-import { Digits } from '../ui.tsx'
+import { Ask, Digits } from '../ui.tsx'
 import { Notams } from './Session.tsx'
 import { t } from '../../../shared/i18n.ts'
 
@@ -21,6 +21,12 @@ export function Control({ s }: { s: ViewState }) {
   const [drawer, setDrawer] = useState(false)
   // A flight clicked in Aurora shows up here, and one clicked here shows up in Aurora.
   useEffect(() => { if (s.selected) setPicked(s.selected) }, [s.selected])
+  useEffect(() => {
+    if (!drawer) return
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [drawer])
   const flight = s.flights.find((f) => f.callsign === picked)
   const flagged = useMemo(() => new Map(s.alerts.filter((a) => a.callsign).reverse().map((a) => [a.callsign!, a])), [s.alerts])
   const by = { arr: s.flights.filter((f) => f.kind === 'arr'), dep: s.flights.filter((f) => f.kind === 'dep'), other: s.flights.filter((f) => f.kind === 'other') }
@@ -48,7 +54,7 @@ export function Control({ s }: { s: ViewState }) {
       <div className="control-body">
         {s.compact ? <>
           <Alerts s={s} onPick={pick} />
-          <div className="tabs">{order.map((k) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{tab === k && <motion.i layoutId="tab" />}<span>{names[k]} {by[k].length}</span></button>)}</div>
+          <div className="tabs">{order.map((k) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{tab === k && <motion.i layoutId="tab" layoutDependency={tab} />}<span>{names[k]} {by[k].length}</span></button>)}</div>
           {column(order.includes(tab) ? tab : order[0])}
           <Timers s={s} />
         </> : <>
@@ -120,8 +126,8 @@ function Strip({ f, me, alert, note, on, onPick }: { f: Flight; me: string; aler
 function WakeHint({ flights, timers }: { flights: Flight[]; timers: ViewState['timers'] }) {
   const leader = flights.filter((f) => f.phase === 'rolling' || (f.phase === 'climb' && (f.distance ?? 99) < 4)).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0]
   const seconds = leader ? departureWakeSeconds(leader.wake, leader.wake === 'H' ? 'M' : 'L') : null
-  if (!leader || !seconds || timers.some((x) => x.callsign === leader.callsign)) return null
-  return <motion.button className="wake-hint" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} onClick={() => void call('addTimer', t('Wake of {callsign}', { callsign: leader.callsign }), seconds, leader.callsign)}><AlarmClock size={15} />{t('Start wake timer for {callsign}: 2 min for {who}', { callsign: leader.callsign, who: leader.wake === 'H' ? t('M and L') : 'L' })}</motion.button>
+  if (!leader || !seconds || timers.some((x) => x.wake && x.callsign === leader.callsign)) return null
+  return <motion.button className="wake-hint" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} onClick={() => void call('addTimer', t('Wake of {callsign}', { callsign: leader.callsign }), seconds, leader.callsign, true)}><AlarmClock size={15} />{t('Start wake timer for {callsign}: 2 min for {who}', { callsign: leader.callsign, who: leader.wake === 'H' ? t('M and L') : 'L' })}</motion.button>
 }
 
 function Alerts({ s, onPick }: { s: ViewState; onPick: (c: string) => void }) {
@@ -151,10 +157,10 @@ function Selected({ f, s }: { f?: Flight; s: ViewState }) {
     <motion.section className={`selected ${f.kind}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
       <header><h2 className="mono">{f.callsign}</h2><button className="btn small" onClick={() => void call('select', f.callsign).catch(() => {})}><Crosshair size={14} />{t('Show in Aurora')}</button></header>
       <dl><div><dt>{t('Route')}</dt><dd className="mono">{t('{from} to {to}', { from: f.dep || '----', to: f.arr || '----' })}</dd></div><div><dt>{t('Aircraft')}</dt><dd className="mono">{f.type || '-'} {f.wake && `/ ${f.wake}`}</dd></div><div><dt>{t('Requested level')}</dt><dd className="mono">{f.level.replace(/^F/, 'FL') || '-'}</dd></div><div><dt>{t('With')}</dt><dd className="mono">{f.assumedBy || t('nobody')}</dd></div></dl>
-      {f.route && <p className="mono raw">{f.route}</p>}
-      {f.remarks && <details><summary>{t('Flight plan remarks')}</summary><p className="mono raw">{f.remarks}</p></details>}
       <input value={note} maxLength={200} placeholder={t('Note about this flight')} aria-label={t('Note about this flight')} onChange={(e) => setNote(e.target.value)} onBlur={() => void call('note', f.callsign, note.trim())} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
       <div className="remind"><AlarmClock size={15} /><span>{t('Remind in')}</span>{[1, 3, 5].map((m) => <button key={m} className="btn small" aria-label={t('Remind in {min} min', { min: m })} onClick={() => void call('addTimer', t('Call {callsign}', { callsign: f.callsign }), m * 60, f.callsign)}>{m} min</button>)}</div>
+      {f.route && <p className="mono raw">{f.route}</p>}
+      {f.remarks && <details><summary>{t('Flight plan remarks')}</summary><p className="mono raw">{f.remarks}</p></details>}
     </motion.section>
   )
 }
@@ -181,14 +187,10 @@ function EndDialog({ s, onClose }: { s: ViewState; onClose: () => void }) {
   const early = minutes < 30 && !s.demo
   const mine = s.flights.filter((f) => f.assumedBy === s.plan!.callsign)
   return (
-    <motion.div className="veil" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <motion.div className="wizard small" role="alertdialog" aria-modal aria-label={t('End the session')} initial={{ y: 20 }} animate={{ y: 0 }} exit={{ y: 12 }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-        <div className="wizard-body"><h2>{t('End the session?')}</h2>
-          {early && <p>{t('You have been on position for {min} min. IVAO asks for at least 30 minutes of connection.', { min: Math.floor(minutes) })}</p>}
-          {mine.length > 0 && <p>{t('Still with you:')} <span className="mono">{mine.map((f) => f.callsign).join(', ')}</span>. {t('Transfer or release them in Aurora.')}</p>}
-          <p>{t('The app stops following the traffic. You still disconnect in Aurora.')}</p></div>
-        <footer><button className="btn" autoFocus onClick={onClose}>{t('Keep controlling')}</button><button className="btn accent" onClick={() => void call('finish')}>{t('End')}</button></footer>
-      </motion.div>
-    </motion.div>
+    <Ask title={t('End the session?')} stay={t('Keep controlling')} action={t('End')} onStay={onClose} onAction={() => void call('finish')}>
+      {early && <p>{t('You have been on position for {min} min. IVAO asks for at least 30 minutes of connection.', { min: Math.floor(minutes) })}</p>}
+      {mine.length > 0 && <p>{t('Still with you:')} <span className="mono">{mine.map((f) => f.callsign).join(', ')}</span>. {t('Transfer or release them in Aurora.')}</p>}
+      <p>{t('The app stops following the traffic. You still disconnect in Aurora.')}</p>
+    </Ask>
   )
 }

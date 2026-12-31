@@ -20,11 +20,25 @@ export function Page({ title, subtitle, aside, children }: { title: string; subt
   )
 }
 
+/** A question before something that cannot be undone. The safe answer has the focus. */
+export function Ask({ title, children, stay, action, onStay, onAction }: { title: string; children: ReactNode; stay: string; action: string; onStay: () => void; onAction: () => void }) {
+  return (
+    <motion.div className="veil" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onStay}>
+      <motion.div className="wizard small" role="alertdialog" aria-modal aria-label={title} initial={{ y: 20 }} animate={{ y: 0 }} exit={{ y: 12 }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onStay()}>
+        <div className="wizard-body"><h2>{title}</h2>{children}</div>
+        <footer><button className="btn" autoFocus onClick={onStay}>{stay}</button><button className="btn accent" onClick={onAction}>{action}</button></footer>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+/* `layoutDependency`: these move when the value changes, not when the window around them does. Otherwise a page that is
+   leaving waits for them, and the next one takes longer to show up. */
 export function Switch({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
     <button type="button" role="switch" aria-checked={on} className="switch-row" onClick={() => onChange(!on)}>
       <span><b>{label}</b>{hint && <small>{hint}</small>}</span>
-      <i className={`switch ${on ? 'on' : ''}`}><motion.i layout /></i>
+      <i className={`switch ${on ? 'on' : ''}`}><motion.i layout layoutDependency={on} /></i>
     </button>
   )
 }
@@ -46,7 +60,7 @@ export function Segments<T extends string>({ id, value, options, onChange }: { i
     <div className="segments" role="radiogroup">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={o.value === value ? 'on' : ''} onClick={() => onChange(o.value)}>
-          {o.value === value && <motion.i layoutId={`seg-${id}`} className="segment-on" />}
+          {o.value === value && <motion.i layoutId={`seg-${id}`} layoutDependency={value} className="segment-on" />}
           <span><b>{o.label}</b>{o.hint && <small>{o.hint}</small>}</span>
         </button>
       ))}

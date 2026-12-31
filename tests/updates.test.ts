@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createUpdates, plainNotes, type UpdaterLike } from '../src/main/updates.ts'
 
 function setup(o: { automatic?: boolean; busy?: boolean } = {}) {
@@ -14,6 +14,8 @@ function setup(o: { automatic?: boolean; busy?: boolean } = {}) {
   const updates = createUpdates({ updater: u as unknown as UpdaterLike, automatic: () => env.automatic, busy: () => env.busy, changed: () => {}, onReady })
   return { u, env, onReady, updates }
 }
+
+afterEach(() => { vi.useRealTimers() })
 
 describe('updates', () => {
   it('downloads by itself and installs on quit', async () => {
@@ -51,5 +53,24 @@ describe('updates', () => {
     await updates.check()
     expect(updates.state.phase).toBe('ready')
   })
+  it('tries again by itself when the PC starts before the internet', async () => {
+    vi.useFakeTimers()
+    const { u, updates } = setup()
+    u.checkForUpdates.mockRejectedValueOnce(new Error('offline'))
+    await updates.check()
+    await updates.tick()
+    expect(updates.state.phase).toBe('error')
+    vi.advanceTimersByTime(11 * 60_000)
+    await updates.tick()
+    expect(updates.state.phase).toBe('ready')
+  })
+  it('follows the setting until the last moment', async () => {
+    const { u, env, updates } = setup()
+    await updates.check()
+    env.automatic = false
+    await updates.tick()
+    expect(u.autoInstallOnAppQuit).toBe(false)
+  })
+  it('leaves the install steps out of what is new', () => expect(plainNotes('<h2>What\'s new</h2><ul><li>One</li></ul><h2>Install</h2><ol><li>Download</li></ol>')).toBe("What's new\n• One"))
   it('cleans up the notes', () => expect(plainNotes('<h2>0.2</h2><p>A &amp; B<script>x</script></p>')).toBe('0.2\nA & Bx'))
 })
